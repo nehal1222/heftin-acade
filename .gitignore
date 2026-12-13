@@ -6,3 +6,10 @@ coverage/
 *.log
 .env*
 !.env.example
+
+# Aider Studio (auto-added)
+REPO_MAP.md
+.aider/
+
+# Local Netlify folder
+.netlify
