@@ -1,0 +1,911 @@
+import { useState, useEffect, useCallback, useMemo } from 'react'
+import { useNavigate } from 'react-router-dom'
+import {
+  Plus,
+  RefreshCw,
+  Building2,
+  CheckCircle2,
+  XCircle,
+  Shield,
+  Search,
+  X,
+  AlertTriangle,
+} from 'lucide-react'
+import { AppLayout } from '@/layouts/AppLayout'
+import { Button } from '@/components/ui/Button'
+import { Input } from '@/components/ui/Input'
+import { Alert } from '@/components/ui/Alert'
+import { Spinner } from '@/components/ui/Spinner'
+import { AsyncState } from '@/components/ui/AsyncState'
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from '@/components/ui/Table'
+import {
+  organizationService,
+  isRevisionConflictError,
+} from '@/services/organization.service'
+import { catalogService } from '@/services/catalog.service'
+import { resolveModuleGroups } from '@/services/org-normalizers'
+import { getErrorMessage, getFieldErrors } from '@/lib/axios'
+import { getApiState, type ApiStateKind } from '@/lib/api-state'
+import { useAuth } from '@/contexts/useAuth'
+import {
+  isValidOrgSlug,
+  ORG_SLUG_REGEX,
+  ORG_TYPES,
+  type OrgType,
+  type OrganizationOut,
+  type OrgCreate,
+  type CeilingOut,
+} from '@/types/organization'
+import type { ModuleOut } from '@/types/catalog'
+import { ROUTES } from '@/lib/constants'
+import { RIGHTS } from '@/lib/rights'
+
+const UNTICK_WARNING_MESSAGE =
+  'Unticking will remove this module from every role and custom module built on it.'
+
+const REVISION_CONFLICT_MESSAGE =
+  'Another admin updated this ceiling (409 revision_conflict). Reload the latest revision before saving.'
+
+export function PlatformPage() {
+  const { access, hasAllRights } = useAuth()
+  const navigate = useNavigate()
+  const isHeftinAdmin = access?.heftin_admin === true
+  const canManageOrganizationAccess = hasAllRights([
+    RIGHTS.PLATFORM_ORGS_VIEW,
+    RIGHTS.PLATFORM_ROLES_EDIT,
+    RIGHTS.PLATFORM_ROLES_ASSIGN,
+    RIGHTS.PLATFORM_USERS_EDIT,
+  ])
+
+  const [orgs, setOrgs] = useState<OrganizationOut[]>([])
+  const [searchQuery, setSearchQuery] = useState('')
+  const [modules, setModules] = useState<ModuleOut[]>([])
+  const [isLoading, setIsLoading] = useState(true)
+  const [pageError, setPageError] = useState<string | null>(null)
+  const [apiState, setApiState] = useState<ApiStateKind>('loading')
+  const [actionSuccess, setActionSuccess] = useState<string | null>(null)
+
+  const [isCreateModalOpen, setIsCreateModalOpen] = useState(false)
+  const [createForm, setCreateForm] = useState<{
+    name: string
+    slug: string
+    org_type: OrgType
+    admin_email: string
+    admin_name: string
+    admin_password: string
+    admin_mobile: string
+    admin_employee_id: string
+  }>({
+    name: '',
+    slug: '',
+    org_type: 'coaching',
+    admin_email: '',
+    admin_name: '',
+    admin_password: '',
+    admin_mobile: '',
+    admin_employee_id: '',
+  })
+  const [createLoading, setCreateLoading] = useState(false)
+  const [createError, setCreateError] = useState<string | null>(null)
+  const [createFieldErrors, setCreateFieldErrors] = useState<
+    Record<string, string>
+  >({})
+
+  const [drawerOrg, setDrawerOrg] = useState<OrganizationOut | null>(null)
+  const [ceilingData, setCeilingData] = useState<CeilingOut | null>(null)
+  const [initialActiveModules, setInitialActiveModules] = useState<string[]>([])
+  const [selectedModules, setSelectedModules] = useState<string[]>([])
+  const [untickedActiveCodes, setUntickedActiveCodes] = useState<string[]>([])
+  const [ceilingLoading, setCeilingLoading] = useState(false)
+  const [ceilingSaving, setCeilingSaving] = useState(false)
+  const [ceilingError, setCeilingError] = useState<string | null>(null)
+  const [hasRevisionConflict, setHasRevisionConflict] = useState(false)
+
+  const loadData = useCallback(async () => {
+    setIsLoading(true)
+    setPageError(null)
+    try {
+      const [loadedOrgs, loadedModules] = await Promise.all([
+        organizationService.listOrgs(),
+        catalogService.listModules(),
+      ])
+      setOrgs(loadedOrgs)
+      setModules(loadedModules)
+      setApiState('empty')
+    } catch (err) {
+      const state = getApiState(err)
+      setApiState(state)
+      if (state !== 'forbidden') setPageError(getErrorMessage(err, 'Failed to load organizations.'))
+    } finally {
+      setIsLoading(false)
+    }
+  }, [])
+
+  useEffect(() => {
+    if (!isHeftinAdmin) {
+      setIsLoading(false)
+      return
+    }
+    void loadData()
+  }, [isHeftinAdmin, loadData])
+
+  const filteredOrgs = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase()
+    if (!q) return orgs
+    return orgs.filter(
+      (org) =>
+        org.name.toLowerCase().includes(q) ||
+        org.slug.toLowerCase().includes(q) ||
+        String(org.org_type).toLowerCase().includes(q) ||
+        org.id.toLowerCase().includes(q),
+    )
+  }, [orgs, searchQuery])
+
+  const groupedModules = useMemo(
+    () => resolveModuleGroups(modules, ceilingData),
+    [modules, ceilingData],
+  )
+
+  const slugValid = isValidOrgSlug(createForm.slug)
+
+  async function handleCreateOrg(e: React.FormEvent) {
+    e.preventDefault()
+    const trimmedName = createForm.name.trim()
+    const trimmedSlug = createForm.slug.trim()
+    const trimmedEmail = createForm.admin_email.trim()
+
+    if (!trimmedName || !trimmedSlug || !trimmedEmail || !createForm.admin_password.trim()) {
+      setCreateError('Organization name, slug, admin email, and admin password are required.')
+      return
+    }
+
+    if (!isValidOrgSlug(trimmedSlug)) {
+      setCreateError(
+        'Slug must match ^[a-z0-9]+(?:-[a-z0-9]+)*$ (lowercase letters, numbers, and single hyphens).',
+      )
+      return
+    }
+
+    setCreateLoading(true)
+    setCreateError(null)
+    setCreateFieldErrors({})
+
+    try {
+      const payload: OrgCreate = {
+        name: trimmedName,
+        slug: trimmedSlug,
+        org_type: createForm.org_type,
+        org_admin: {
+          email: trimmedEmail,
+          display_name: createForm.admin_name.trim() || `${trimmedName} Admin`,
+          password: createForm.admin_password,
+          mobile: createForm.admin_mobile.trim() || null,
+          employee_id: createForm.admin_employee_id.trim() || null,
+        },
+      }
+      const created = await organizationService.createOrg(payload)
+      setOrgs((prev) => [created, ...prev])
+      setIsCreateModalOpen(false)
+      setCreateForm({
+        name: '',
+        slug: '',
+        org_type: 'coaching',
+        admin_email: '',
+        admin_name: '',
+        admin_password: '',
+        admin_mobile: '',
+        admin_employee_id: '',
+      })
+      setActionSuccess(`Organization ${created.name} created successfully.`)
+    } catch (err) {
+      setCreateFieldErrors(getFieldErrors(err))
+      setCreateError(getErrorMessage(err, 'Failed to create organization.'))
+    } finally {
+      setCreateLoading(false)
+    }
+  }
+
+  const fetchCeilingForOrg = useCallback(async (orgId: string) => {
+    setCeilingLoading(true)
+    setCeilingError(null)
+    setHasRevisionConflict(false)
+    setUntickedActiveCodes([])
+    try {
+      const ceiling = await organizationService.getCeiling(orgId)
+      const activeCodes = ceiling.modules || []
+      setCeilingData(ceiling)
+      setInitialActiveModules(activeCodes)
+      setSelectedModules(activeCodes)
+    } catch (err) {
+      setCeilingError(getErrorMessage(err, 'Failed to load ceiling for this organization.'))
+    } finally {
+      setCeilingLoading(false)
+    }
+  }, [])
+
+  async function handleOpenCeilingDrawer(org: OrganizationOut) {
+    setDrawerOrg(org)
+    await fetchCeilingForOrg(org.id)
+  }
+
+  function handleToggleModuleCode(code: string, checked: boolean) {
+    setCeilingError(null)
+    setSelectedModules((prev) => {
+      const next = checked
+        ? Array.from(new Set([...prev, code]))
+        : prev.filter((item) => item !== code)
+
+      const untickedFromInitial = initialActiveModules.filter(
+        (activeCode) => !next.includes(activeCode),
+      )
+      setUntickedActiveCodes(untickedFromInitial)
+      return next
+    })
+  }
+
+  async function handleSaveCeiling() {
+    if (!drawerOrg || !ceilingData) return
+    setCeilingSaving(true)
+    setCeilingError(null)
+    setHasRevisionConflict(false)
+
+    try {
+      const nextExpectedRevision = ceilingData.revision
+      const updated = await organizationService.replaceCeiling(drawerOrg.id, {
+        expected_revision: nextExpectedRevision,
+        modules: selectedModules,
+      })
+      const resolvedRevision =
+        typeof updated.revision === 'number' && updated.revision > nextExpectedRevision
+          ? updated.revision
+          : nextExpectedRevision + 1
+
+      const normalizedUpdated: CeilingOut = {
+        ...updated,
+        revision: resolvedRevision,
+      }
+
+      setCeilingData(normalizedUpdated)
+      setInitialActiveModules(normalizedUpdated.modules)
+      setUntickedActiveCodes([])
+      setOrgs((prev) =>
+        prev.map((o) =>
+          o.id === drawerOrg.id
+            ? { ...o, ceiling_revision: resolvedRevision }
+            : o,
+        ),
+      )
+      setDrawerOrg(null)
+      setActionSuccess(
+        `Ceiling updated for ${drawerOrg.name} (revision v${resolvedRevision}).`,
+      )
+    } catch (err) {
+      if (isRevisionConflictError(err)) {
+        setHasRevisionConflict(true)
+        setCeilingError(REVISION_CONFLICT_MESSAGE)
+      } else {
+        setCeilingError(getErrorMessage(err, 'Failed to update organization ceiling.'))
+      }
+    } finally {
+      setCeilingSaving(false)
+    }
+  }
+
+  async function handleToggleOrgStatus(org: OrganizationOut) {
+    try {
+      const updated = org.is_active
+        ? await organizationService.deactivateOrg(org.id)
+        : await organizationService.activateOrg(org.id)
+      setOrgs((prev) => prev.map((o) => (o.id === org.id ? updated : o)))
+      setActionSuccess(
+        `Organization ${org.name} ${updated.is_active ? 'activated' : 'deactivated'}.`,
+      )
+    } catch (err) {
+      setPageError(getErrorMessage(err, 'Failed to update organization status.'))
+    }
+  }
+
+  if (!isHeftinAdmin) {
+    return (
+      <AppLayout>
+        <AsyncState state="forbidden" />
+      </AppLayout>
+    )
+  }
+
+  if (apiState === 'forbidden') {
+    return (
+      <AppLayout>
+        <AsyncState state="forbidden" />
+      </AppLayout>
+    )
+  }
+
+  return (
+    <AppLayout>
+      <div className="mx-auto max-w-6xl space-y-6">
+        <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+          <div>
+            <h1 className="text-2xl font-semibold text-foreground-strong">
+              Platform Administration
+            </h1>
+            <p className="mt-1 text-sm text-muted">
+              Heftin Platform Admin dashboard: client organizations, tenant provisioning, and module ceilings.
+            </p>
+          </div>
+
+          <div className="flex items-center gap-2">
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => void loadData()}
+              disabled={isLoading}
+            >
+              <RefreshCw size={14} className={isLoading ? 'animate-spin' : ''} />
+              Refresh
+            </Button>
+            <Button
+              variant="primary"
+              size="sm"
+              onClick={() => {
+                setCreateError(null)
+                setCreateFieldErrors({})
+                setIsCreateModalOpen(true)
+              }}
+            >
+              <Plus size={16} />
+              Create Organization
+            </Button>
+          </div>
+        </div>
+
+        <div className="relative max-w-md">
+          <Search
+            size={15}
+            className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-muted"
+          />
+          <Input
+            type="search"
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+            placeholder="Search organizations by name, slug, or type..."
+            aria-label="Search organizations"
+            className="pl-9"
+          />
+        </div>
+
+        {actionSuccess && (
+          <Alert variant="success">
+            <div className="flex items-center justify-between">
+              <span>{actionSuccess}</span>
+              <button
+                type="button"
+                onClick={() => setActionSuccess(null)}
+                className="ml-4 font-semibold hover:opacity-80"
+                aria-label="Dismiss success message"
+              >
+                ✕
+              </button>
+            </div>
+          </Alert>
+        )}
+
+        {pageError && (
+          <Alert variant="error">
+            <div className="flex items-center justify-between">
+              <span>{pageError}</span>
+              <button
+                type="button"
+                onClick={() => setPageError(null)}
+                className="ml-4 font-semibold hover:opacity-80"
+                aria-label="Dismiss error message"
+              >
+                ✕
+              </button>
+            </div>
+          </Alert>
+        )}
+
+        <div className="overflow-hidden rounded-lg border border-border bg-card shadow-sm">
+          {isLoading ? (
+            <div className="flex h-64 items-center justify-center">
+              <Spinner size="md" />
+            </div>
+          ) : filteredOrgs.length === 0 ? (
+            <div className="flex flex-col items-center justify-center py-16 text-center">
+              <Building2 size={32} className="text-muted" />
+              <p className="mt-2 text-sm font-semibold text-foreground-strong">
+                {searchQuery.trim()
+                  ? 'No matching organizations found'
+                  : 'No organizations provisioned'}
+              </p>
+              <p className="mt-1 text-xs text-muted">
+                {searchQuery.trim()
+                  ? 'Try clearing or adjusting your search filter.'
+                  : 'Create your first tenant client organization to get started.'}
+              </p>
+            </div>
+          ) : (
+            <Table className="min-w-[720px]">
+              <TableHeader>
+                <TableRow>
+                  <TableHead>Organization</TableHead>
+                  <TableHead>Slug</TableHead>
+                  <TableHead>Type</TableHead>
+                  <TableHead>Ceiling Revision</TableHead>
+                  <TableHead>Status</TableHead>
+                  <TableHead className="text-right">Actions</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {filteredOrgs.map((org) => (
+                  <TableRow key={org.id}>
+                    <TableCell>
+                      <div>
+                        <p className="text-sm font-semibold text-foreground">
+                          {org.name}
+                        </p>
+                        <p className="font-mono text-xs text-muted">{org.id}</p>
+                      </div>
+                    </TableCell>
+                    <TableCell>
+                      <span className="font-mono text-xs text-muted">{org.slug}</span>
+                    </TableCell>
+                    <TableCell>
+                      <span className="inline-flex items-center rounded-full border border-border bg-surface px-2.5 py-0.5 text-xs font-semibold capitalize text-foreground">
+                        {org.org_type}
+                      </span>
+                    </TableCell>
+                    <TableCell>
+                      <span className="font-mono text-xs text-foreground">
+                        v{org.ceiling_revision}
+                      </span>
+                    </TableCell>
+                    <TableCell>
+                      <span
+                        className={`inline-flex items-center rounded-full px-2 py-0.5 text-xs font-semibold ${
+                          org.is_active
+                            ? 'bg-emerald-500/10 text-emerald-600'
+                            : 'bg-zinc-500/10 text-zinc-500'
+                        }`}
+                      >
+                        {org.is_active ? 'Active' : 'Inactive'}
+                      </span>
+                    </TableCell>
+                    <TableCell className="text-right">
+                      <div className="flex flex-wrap items-center justify-end gap-2">
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          onClick={() => void handleOpenCeilingDrawer(org)}
+                        >
+                          <Shield size={14} />
+                          Module Ceiling
+                        </Button>
+                        {canManageOrganizationAccess && (
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            onClick={() => navigate(
+                              ROUTES.PLATFORM_ORG_ACCESS.replace(':orgId', org.id),
+                              { state: { organizationName: org.name } },
+                            )}
+                          >
+                            Access
+                          </Button>
+                        )}
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="sm"
+                          onClick={() => void handleToggleOrgStatus(org)}
+                          aria-label={
+                            org.is_active
+                              ? `Deactivate ${org.name}`
+                              : `Activate ${org.name}`
+                          }
+                        >
+                          {org.is_active ? (
+                            <XCircle size={14} className="text-amber-600" />
+                          ) : (
+                            <CheckCircle2 size={14} className="text-emerald-600" />
+                          )}
+                        </Button>
+                      </div>
+                    </TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          )}
+        </div>
+      </div>
+
+      {isCreateModalOpen && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="create-org-modal-title"
+        >
+          <div className="max-h-[90vh] w-full max-w-md overflow-y-auto rounded-xl border border-border bg-card p-6 shadow-xl">
+            <h2
+              id="create-org-modal-title"
+              className="text-lg font-semibold text-foreground-strong"
+            >
+              Create Client Organization
+            </h2>
+            <p className="mt-1 text-xs text-muted">
+              Provision a new organization and its initial Org Admin with temporary credentials.
+            </p>
+
+            {createError && (
+              <div className="mt-4">
+                <Alert variant="error">{createError}</Alert>
+              </div>
+            )}
+
+            <form onSubmit={(e) => void handleCreateOrg(e)} className="mt-4 space-y-4">
+              <div>
+                <label className="text-xs font-semibold text-foreground">
+                  Organization Name *
+                </label>
+                <Input
+                  className="mt-1"
+                  placeholder="e.g. Acme Civil Academy"
+                  value={createForm.name}
+                  onChange={(e) =>
+                    setCreateForm((p) => ({ ...p, name: e.target.value }))
+                  }
+                  required
+                />
+                {createFieldErrors.name && (
+                  <p className="mt-1 text-xs text-danger">{createFieldErrors.name}</p>
+                )}
+              </div>
+
+              <div>
+                <label className="text-xs font-semibold text-foreground">
+                  Slug *
+                </label>
+                <Input
+                  className="mt-1 font-mono"
+                  placeholder="e.g. acme-civil-academy"
+                  value={createForm.slug}
+                  onChange={(e) =>
+                    setCreateForm((p) => ({ ...p, slug: e.target.value }))
+                  }
+                  aria-invalid={createForm.slug.length > 0 && !slugValid}
+                  required
+                />
+                <p
+                  className={`mt-1 text-[11px] ${
+                    createForm.slug.length > 0 && !slugValid
+                      ? 'text-red-600'
+                      : 'text-muted'
+                  }`}
+                >
+                  Pattern: {ORG_SLUG_REGEX.source}
+                </p>
+                {createFieldErrors.slug && (
+                  <p className="mt-1 text-xs text-danger">{createFieldErrors.slug}</p>
+                )}
+              </div>
+
+              <div>
+                <label className="text-xs font-semibold text-foreground">
+                  Organization Type
+                </label>
+                <select
+                  className="mt-1 w-full rounded-md border border-border bg-surface px-3 py-2 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-primary"
+                  value={createForm.org_type}
+                  onChange={(e) =>
+                    setCreateForm((p) => ({
+                      ...p,
+                      org_type: e.target.value as OrgType,
+                    }))
+                  }
+                >
+                  {ORG_TYPES.map((t) => (
+                    <option key={t.value} value={t.value}>
+                      {t.label}
+                    </option>
+                  ))}
+                </select>
+                {createFieldErrors.org_type && (
+                  <p className="mt-1 text-xs text-danger">{createFieldErrors.org_type}</p>
+                )}
+              </div>
+
+              <div className="border-t border-border pt-3">
+                <p className="text-xs font-semibold text-foreground-strong">
+                  Initial Org Admin Account
+                </p>
+                <div className="mt-2 space-y-3">
+                  <div>
+                    <label className="text-xs font-semibold text-foreground">
+                      Org Admin Display Name
+                    </label>
+                    <Input
+                      className="mt-1"
+                      placeholder="e.g. Priya Sharma"
+                      value={createForm.admin_name}
+                      onChange={(e) =>
+                        setCreateForm((p) => ({ ...p, admin_name: e.target.value }))
+                      }
+                    />
+                    {(createFieldErrors['org_admin.display_name'] ??
+                      createFieldErrors.display_name) && (
+                      <p className="mt-1 text-xs text-danger">
+                        {createFieldErrors['org_admin.display_name'] ??
+                          createFieldErrors.display_name}
+                      </p>
+                    )}
+                  </div>
+                  <div>
+                    <label className="text-xs font-semibold text-foreground">Mobile</label>
+                    <Input className="mt-1" value={createForm.admin_mobile} onChange={(e) => setCreateForm((p) => ({ ...p, admin_mobile: e.target.value }))} />
+                    {(createFieldErrors['org_admin.mobile'] ??
+                      createFieldErrors.mobile) && (
+                      <p className="mt-1 text-xs text-danger">
+                        {createFieldErrors['org_admin.mobile'] ??
+                          createFieldErrors.mobile}
+                      </p>
+                    )}
+                  </div>
+                  <div>
+                    <label className="text-xs font-semibold text-foreground">Employee ID</label>
+                    <Input className="mt-1" value={createForm.admin_employee_id} onChange={(e) => setCreateForm((p) => ({ ...p, admin_employee_id: e.target.value }))} />
+                    {(createFieldErrors['org_admin.employee_id'] ??
+                      createFieldErrors.employee_id) && (
+                      <p className="mt-1 text-xs text-danger">
+                        {createFieldErrors['org_admin.employee_id'] ??
+                          createFieldErrors.employee_id}
+                      </p>
+                    )}
+                  </div>
+                  <div>
+                    <label className="text-xs font-semibold text-foreground">
+                      Org Admin Email *
+                    </label>
+                    <Input
+                      type="email"
+                      className="mt-1"
+                      placeholder="admin@acme.edu"
+                      value={createForm.admin_email}
+                      onChange={(e) =>
+                        setCreateForm((p) => ({ ...p, admin_email: e.target.value }))
+                      }
+                      required
+                    />
+                    {(createFieldErrors['org_admin.email'] ??
+                      createFieldErrors.email) && (
+                      <p className="mt-1 text-xs text-danger">
+                        {createFieldErrors['org_admin.email'] ??
+                          createFieldErrors.email}
+                      </p>
+                    )}
+                  </div>
+                  <div>
+                    <label className="text-xs font-semibold text-foreground">
+                      Temporary Password *
+                    </label>
+                    <Input
+                      type="password"
+                      className="mt-1"
+                      placeholder="Initial temporary password"
+                      value={createForm.admin_password}
+                      onChange={(e) =>
+                        setCreateForm((p) => ({ ...p, admin_password: e.target.value }))
+                      }
+                      required
+                    />
+                    {(createFieldErrors['org_admin.password'] ??
+                      createFieldErrors.password) && (
+                      <p className="mt-1 text-xs text-danger">
+                        {createFieldErrors['org_admin.password'] ??
+                          createFieldErrors.password}
+                      </p>
+                    )}
+                  </div>
+                </div>
+              </div>
+
+              <div className="mt-6 flex justify-end gap-2">
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => setIsCreateModalOpen(false)}
+                  disabled={createLoading}
+                >
+                  Cancel
+                </Button>
+                <Button type="submit" variant="primary" disabled={createLoading}>
+                  {createLoading ? <Spinner size="sm" /> : 'Create Organization'}
+                </Button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {drawerOrg && (
+        <div
+          className="fixed inset-0 z-50 flex justify-end bg-black/40"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="ceiling-drawer-title"
+        >
+          <aside className="flex h-full w-full max-w-lg flex-col border-l border-border bg-card shadow-2xl">
+            <div className="flex items-start justify-between border-b border-border px-6 py-4">
+              <div>
+                <h2
+                  id="ceiling-drawer-title"
+                  className="text-lg font-semibold text-foreground-strong"
+                >
+                  Module Ceiling: {drawerOrg.name}
+                </h2>
+                <p className="mt-0.5 text-xs text-muted">
+                  Current revision: <span className="font-mono">v{ceilingData?.revision ?? drawerOrg.ceiling_revision}</span>
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setDrawerOrg(null)}
+                className="rounded-md p-1 text-muted hover:bg-surface hover:text-foreground"
+                aria-label="Close module ceiling drawer"
+              >
+                <X size={18} />
+              </button>
+            </div>
+
+            <div className="flex-1 space-y-5 overflow-y-auto px-6 py-4">
+              {untickedActiveCodes.length > 0 && (
+                <div
+                  role="alert"
+                  className="flex items-start gap-2.5 rounded-lg border border-amber-500/40 bg-amber-500/10 p-3 text-xs font-medium text-amber-900 dark:text-amber-200"
+                >
+                  <AlertTriangle size={16} className="mt-0.5 shrink-0 text-amber-600" />
+                  <div>
+                    <p className="font-semibold">{UNTICK_WARNING_MESSAGE}</p>
+                    <p className="mt-0.5 font-mono text-[11px] opacity-85">
+                      Unticked: {untickedActiveCodes.join(', ')}
+                    </p>
+                  </div>
+                </div>
+              )}
+
+              {ceilingError && (
+                <div className="space-y-2">
+                  <Alert variant="error">{ceilingError}</Alert>
+                  {hasRevisionConflict && (
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      onClick={() => void fetchCeilingForOrg(drawerOrg.id)}
+                      disabled={ceilingLoading || ceilingSaving}
+                    >
+                      <RefreshCw size={14} className={ceilingLoading ? 'animate-spin' : ''} />
+                      Reload Latest Revision
+                    </Button>
+                  )}
+                </div>
+              )}
+
+              {ceilingLoading ? (
+                <div className="flex h-48 items-center justify-center">
+                  <Spinner size="md" />
+                </div>
+              ) : (
+                <>
+                  <section className="space-y-2">
+                    <h3 className="text-xs font-bold uppercase tracking-wider text-muted">
+                      Subjects
+                    </h3>
+                    {groupedModules.subjects.length === 0 ? (
+                      <p className="rounded-lg border border-border bg-surface px-3.5 py-2.5 text-xs text-muted">
+                        No subject modules available from catalog.
+                      </p>
+                    ) : (
+                      <div className="divide-y divide-border rounded-lg border border-border bg-surface">
+                        {groupedModules.subjects.map((mod) => {
+                          const checked = selectedModules.includes(mod.code)
+                          return (
+                            <label
+                              key={mod.code}
+                              className="flex cursor-pointer items-center justify-between px-3.5 py-2.5 hover:bg-card"
+                            >
+                              <div>
+                                <p className="text-sm font-medium text-foreground">
+                                  {mod.displayName}
+                                </p>
+                                <p className="font-mono text-[11px] text-muted">{mod.code}</p>
+                              </div>
+                              <input
+                                type="checkbox"
+                                checked={checked}
+                                onChange={(e) =>
+                                  handleToggleModuleCode(mod.code, e.target.checked)
+                                }
+                                className="h-4 w-4 rounded border-border text-primary focus:ring-primary"
+                              />
+                            </label>
+                          )
+                        })}
+                      </div>
+                    )}
+                  </section>
+
+                  <section className="space-y-2">
+                    <h3 className="text-xs font-bold uppercase tracking-wider text-muted">
+                      Capabilities
+                    </h3>
+                    {groupedModules.capabilities.length === 0 ? (
+                      <p className="rounded-lg border border-border bg-surface px-3.5 py-2.5 text-xs text-muted">
+                        No capability modules available from catalog.
+                      </p>
+                    ) : (
+                      <div className="divide-y divide-border rounded-lg border border-border bg-surface">
+                        {groupedModules.capabilities.map((mod) => {
+                          const checked = selectedModules.includes(mod.code)
+                          return (
+                            <label
+                              key={mod.code}
+                              className="flex cursor-pointer items-center justify-between px-3.5 py-2.5 hover:bg-card"
+                            >
+                              <div>
+                                <p className="text-sm font-medium text-foreground">
+                                  {mod.displayName}
+                                </p>
+                                <p className="font-mono text-[11px] text-muted">{mod.code}</p>
+                              </div>
+                              <input
+                                type="checkbox"
+                                checked={checked}
+                                onChange={(e) =>
+                                  handleToggleModuleCode(mod.code, e.target.checked)
+                                }
+                                className="h-4 w-4 rounded border-border text-primary focus:ring-primary"
+                              />
+                            </label>
+                          )
+                        })}
+                      </div>
+                    )}
+                  </section>
+                </>
+              )}
+            </div>
+
+            <div className="flex items-center justify-end gap-2 border-t border-border px-6 py-4">
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => setDrawerOrg(null)}
+                disabled={ceilingSaving}
+              >
+                Cancel
+              </Button>
+              <Button
+                type="button"
+                variant="primary"
+                onClick={() => void handleSaveCeiling()}
+                disabled={ceilingSaving || ceilingLoading || hasRevisionConflict}
+              >
+                {ceilingSaving ? <Spinner size="sm" /> : 'Save Ceiling'}
+              </Button>
+            </div>
+          </aside>
+        </div>
+      )}
+    </AppLayout>
+  )
+}
