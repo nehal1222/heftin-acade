@@ -88,3 +88,509 @@
     gap: 6px !important;
   }
 }
+
+/* Extended landing page hero section height & balanced vertical rhythm */
+.landing-page-root .hero {
+  display: flex !important;
+  flex-direction: column !important;
+  align-items: center !important;
+  justify-content: center !important;
+  min-height: max(860px, calc(100vh - 64px)) !important;
+  padding: 250px 0 230px !important;
+}
+
+.landing-page-root .hero h1 {
+  margin-bottom: 30px !important;
+}
+
+.landing-page-root .hero p {
+  margin-bottom: 48px !important;
+}
+
+@media (max-width: 1024px) {
+  .landing-page-root .hero {
+    min-height: 760px !important;
+    padding: 200px 0 180px !important;
+  }
+}
+
+@media (max-width: 767px) {
+  .landing-page-root .hero {
+    min-height: 640px !important;
+    padding: 165px 0 135px !important;
+  }
+
+  .landing-page-root .hero p {
+    margin-top: 20px !important;
+    margin-bottom: 36px !important;
+  }
+}
+
+@media (max-width: 360px) {
+  .landing-page-root .hero {
+    min-height: 580px !important;
+    padding: 140px 0 110px !important;
+  }
+}
+
+@media (max-height: 500px) and (orientation: landscape) {
+  .landing-page-root .hero {
+    min-height: 460px !important;
+    padding: 110px 0 80px !important;
+  }
+}
+
+/* Section 01 (The Merit List Formula): Live UI preview cards replacing AI-generated images */
+.landing-page-root .formula-preview-card {
+  width: 100%;
+  background: #ffffff;
+  border: 1.5px solid rgba(0, 130, 142, 0.2);
+  border-radius: 22px;
+  padding: 24px 26px;
+  text-align: left;
+  box-shadow: 0 20px 44px -26px rgba(0, 72, 78, 0.24);
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+
+.landing-page-root .formula-preview-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding-bottom: 14px;
+  border-bottom: 1px solid #e2eff0;
+}
+
+.landing-page-root .formula-preview-kicker {
+  font-size: 12px;
+  font-weight: 700;
+  color: #00484e;
+  letter-spacing: 0.02em;
+}
+
+.landing-page-root .formula-preview-meta {
+  font-size: 12px;
+  font-weight: 500;
+  color: #64748b;
+  font-variant-numeric: tabular-nums;
+}
+
+.landing-page-root .formula-preview-timer {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 12.5px;
+  font-weight: 700;
+  color: #005b63;
+  font-variant-numeric: tabular-nums;
+}
+
+.landing-page-root .formula-preview-rank {
+  font-size: 12.5px;
+  font-weight: 700;
+  color: #00828e;
+  font-variant-numeric: tabular-nums;
+}
+
+.landing-page-root .formula-bars {
+  display: flex;
+  flex-direction: column;
+  gap: 13px;
+}
+
+.landing-page-root .formula-bar-row {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.landing-page-root .formula-bar-label {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  font-size: 13px;
+  font-weight: 600;
+  color: #0f172a;
+}
+
+.landing-page-root .formula-bar-nums {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 10px;
+  font-variant-numeric: tabular-nums;
+}
+
+.landing-page-root .formula-bar-nums em {
+  font-style: normal;
+  font-size: 11.5px;
+  font-weight: 500;
+  color: #64748b;
+}
+
+.landing-page-root .formula-bar-nums strong {
+  font-size: 13px;
+  font-weight: 700;
+  color: #003439;
+}
+
+.landing-page-root .formula-bar-track {
+  width: 100%;
+  height: 7px;
+  border-radius: 999px;
+  background: #edf6f7;
+  overflow: hidden;
+}
+
+.landing-page-root .formula-bar-fill {
+  height: 100%;
+  border-radius: 999px;
+}
+
+.landing-page-root .formula-bar-fill.is-strong {
+  background: #00828e;
+}
+
+.landing-page-root .formula-bar-fill.is-warn {
+  background: #d97706;
+}
+
+.landing-page-root .formula-bar-fill.is-risk {
+  background: #dc2626;
+}
+
+.landing-page-root .formula-cbt-question {
+  font-size: 13.5px;
+  font-weight: 600;
+  line-height: 1.5;
+  color: #0f172a;
+}
+
+.landing-page-root .formula-cbt-opts {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.landing-page-root .formula-cbt-opt {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 9px 11px;
+  border-radius: 10px;
+  border: 1px solid #d9eaec;
+  background: #f9fcfc;
+  font-size: 12px;
+  font-weight: 500;
+  color: #334155;
+  line-height: 1.3;
+}
+
+.landing-page-root .formula-cbt-opt span {
+  display: inline-grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 6px;
+  background: #e6f3f4;
+  color: #005b63;
+  font-size: 11px;
+  font-weight: 700;
+  flex-shrink: 0;
+}
+
+.landing-page-root .formula-cbt-opt.is-selected {
+  border-color: #00828e;
+  background: #eef8f9;
+  color: #003439;
+  font-weight: 600;
+}
+
+.landing-page-root .formula-cbt-opt.is-selected span {
+  background: #00828e;
+  color: #ffffff;
+}
+
+.landing-page-root .formula-cbt-palette-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.landing-page-root .formula-cbt-palette {
+  display: grid;
+  grid-template-columns: repeat(8, 1fr);
+  gap: 6px;
+}
+
+.landing-page-root .formula-cbt-palette span {
+  display: grid;
+  place-items: center;
+  height: 26px;
+  border-radius: 7px;
+  font-size: 11px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.landing-page-root .formula-cbt-palette .fp-ans {
+  background: #15803d;
+  color: #ffffff;
+}
+
+.landing-page-root .formula-cbt-palette .fp-no {
+  background: #dc2626;
+  color: #ffffff;
+}
+
+.landing-page-root .formula-cbt-palette .fp-rev {
+  background: #6d28d9;
+  color: #ffffff;
+}
+
+.landing-page-root .formula-cbt-palette .fp-now {
+  background: #00828e;
+  color: #ffffff;
+  outline: 2px solid #003439;
+  outline-offset: 1px;
+}
+
+.landing-page-root .formula-cbt-palette .fp-new {
+  background: #edf6f7;
+  color: #64748b;
+}
+
+.landing-page-root .formula-chart-wrap {
+  width: 100%;
+  padding: 4px 0;
+}
+
+.landing-page-root .formula-chart-svg {
+  width: 100%;
+  height: auto;
+  display: block;
+}
+
+.landing-page-root .formula-telemetry-stats {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 12px;
+  padding-top: 14px;
+  border-top: 1px solid #e2eff0;
+}
+
+.landing-page-root .formula-telemetry-stats div {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.landing-page-root .formula-telemetry-stats strong {
+  font-size: 18px;
+  font-weight: 800;
+  color: #003439;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.2;
+}
+
+.landing-page-root .formula-telemetry-stats span {
+  font-size: 11.5px;
+  color: #64748b;
+}
+
+.landing-page-root .formula-preview-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding-top: 12px;
+  border-top: 1px solid #e2eff0;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: #64748b;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Section 07 (Proven in Merit Lists): Editorial candidate outcomes & metrics grid */
+.landing-page-root .merit-proof-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr) minmax(0, 1fr);
+  gap: 22px;
+  margin-top: 52px;
+  align-items: stretch;
+  text-align: left;
+}
+
+.landing-page-root .merit-card {
+  border-radius: 22px;
+  padding: 30px 28px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 20px;
+}
+
+.landing-page-root .merit-card-featured {
+  grid-row: 1 / 3;
+  background: linear-gradient(155deg, #003439 0%, #00555d 100%);
+  color: #ffffff;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  padding: 36px 34px;
+}
+
+.landing-page-root .merit-card-featured .merit-card-kicker {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: #99cdd2;
+  letter-spacing: 0.02em;
+}
+
+.landing-page-root .merit-card-featured .merit-card-quote {
+  margin: 0;
+  font-family: 'Plus Jakarta Sans', system-ui, sans-serif;
+  font-size: clamp(20px, 2vw, 24px);
+  font-weight: 600;
+  line-height: 1.45;
+  color: #ffffff;
+}
+
+.landing-page-root .merit-card-featured .merit-card-author strong {
+  display: block;
+  font-size: 15px;
+  font-weight: 700;
+  color: #ffffff;
+}
+
+.landing-page-root .merit-card-featured .merit-card-author span {
+  display: block;
+  margin-top: 2px;
+  font-size: 13px;
+  color: rgba(255, 255, 255, 0.72);
+}
+
+.landing-page-root .merit-card-stats {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 14px;
+  padding-top: 22px;
+  border-top: 1px solid rgba(255, 255, 255, 0.16);
+}
+
+.landing-page-root .merit-card-stats strong {
+  display: block;
+  font-size: 17px;
+  font-weight: 800;
+  color: #ffffff;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.2;
+}
+
+.landing-page-root .merit-card-stats span {
+  display: block;
+  margin-top: 4px;
+  font-size: 11.5px;
+  color: rgba(255, 255, 255, 0.72);
+  line-height: 1.35;
+}
+
+.landing-page-root .merit-card-voice {
+  background: #ffffff;
+  border: 1.5px solid rgba(0, 130, 142, 0.2);
+  color: #003439;
+  box-shadow: 0 16px 36px -26px rgba(0, 72, 78, 0.22);
+}
+
+.landing-page-root .merit-card-voice .merit-card-kicker {
+  font-size: 12px;
+  font-weight: 700;
+  color: #00828e;
+  font-variant-numeric: tabular-nums;
+}
+
+.landing-page-root .merit-card-voice .merit-card-quote {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 500;
+  line-height: 1.6;
+  color: #0f172a;
+}
+
+.landing-page-root .merit-card-voice .merit-card-author strong {
+  display: block;
+  font-size: 14px;
+  font-weight: 700;
+  color: #003439;
+}
+
+.landing-page-root .merit-card-voice .merit-card-author span {
+  display: block;
+  margin-top: 2px;
+  font-size: 12.5px;
+  color: #64748b;
+}
+
+.landing-page-root .merit-card-metric {
+  background: linear-gradient(145deg, #f3fafb 0%, #ffffff 100%);
+  border: 1.5px solid rgba(0, 130, 142, 0.22);
+  justify-content: center;
+  align-items: flex-start;
+  gap: 8px;
+}
+
+.landing-page-root .merit-card-metric b {
+  display: block;
+  font-family: 'Plus Jakarta Sans', system-ui, sans-serif;
+  font-size: clamp(40px, 4vw, 54px);
+  font-weight: 800;
+  line-height: 1;
+  color: #00828e;
+  font-variant-numeric: tabular-nums;
+}
+
+.landing-page-root .merit-card-metric span {
+  font-size: 15.5px;
+  font-weight: 600;
+  color: #334155;
+  line-height: 1.35;
+}
+
+@media (max-width: 1024px) {
+  .landing-page-root .merit-proof-grid {
+    grid-template-columns: 1fr 1fr;
+  }
+
+  .landing-page-root .merit-card-featured {
+    grid-column: 1 / -1;
+    grid-row: auto;
+  }
+}
+
+@media (max-width: 640px) {
+  .landing-page-root .formula-preview-card {
+    padding: 18px;
+  }
+
+  .landing-page-root .formula-cbt-opts {
+    grid-template-columns: 1fr;
+  }
+
+  .landing-page-root .formula-cbt-palette {
+    grid-template-columns: repeat(8, 1fr);
+  }
+
+  .landing-page-root .merit-proof-grid {
+    grid-template-columns: 1fr;
+    gap: 16px;
+  }
+
+  .landing-page-root .merit-card,
+  .landing-page-root .merit-card-featured {
+    padding: 24px 22px;
+  }
+
+  .landing-page-root .merit-card-stats {
+    grid-template-columns: 1fr;
+    gap: 12px;
+  }
+}
