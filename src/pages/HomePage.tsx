@@ -156,7 +156,6 @@ interface FormulaStep {
   title: string
   lead: string
   points: string[]
-  previewLabel: string
 }
 
 const FORMULA_STEPS: FormulaStep[] = [
@@ -170,7 +169,6 @@ const FORMULA_STEPS: FormulaStep[] = [
       'Daily 20-minute timed precision drill sets',
       'Cognitive error tagging for deceptive trap questions',
     ],
-    previewLabel: 'Diagnostic Grounding',
   },
   {
     step: '02',
@@ -182,7 +180,6 @@ const FORMULA_STEPS: FormulaStep[] = [
       'Sub-20ms instant button response loop',
       'Authentic countdown pressure with negative marking',
     ],
-    previewLabel: 'Terminal Emulation',
   },
   {
     step: '03',
@@ -194,163 +191,8 @@ const FORMULA_STEPS: FormulaStep[] = [
       'Strategic skip matrix to eliminate unforced penalties',
       'Shift-normalized All-India Rank forecasting',
     ],
-    previewLabel: 'Cognitive Telemetry',
   },
 ]
-
-function FormulaStepPreview({ step, label }: { step: string; label: string }) {
-  if (step === '01') {
-    const topics = [
-      { name: 'Modern Indian History', score: 84, tone: 'strong', note: 'Exam ready' },
-      { name: 'Polity & Governance', score: 76, tone: 'strong', note: 'Stable' },
-      { name: 'Indian Economy', score: 52, tone: 'warn', note: 'Priority drill' },
-      { name: 'Environment & Ecology', score: 48, tone: 'risk', note: '4 trap errors' },
-    ]
-    return (
-      <div className="formula-preview-card">
-        <div className="formula-preview-head">
-          <span className="formula-preview-kicker">{label}</span>
-          <span className="formula-preview-meta">GS Paper I · 20 min drill</span>
-        </div>
-        <div className="formula-bars">
-          {topics.map((t) => (
-            <div key={t.name} className="formula-bar-row">
-              <div className="formula-bar-label">
-                <span>{t.name}</span>
-                <span className="formula-bar-nums">
-                  <em>{t.note}</em>
-                  <strong>{t.score}%</strong>
-                </span>
-              </div>
-              <div className="formula-bar-track">
-                <div className={`formula-bar-fill is-${t.tone}`} style={{ width: `${t.score}%` }} />
-              </div>
-            </div>
-          ))}
-        </div>
-        <div className="formula-preview-foot">
-          <span>18 / 25 attempts calibrated</span>
-          <span>2 weak clusters queued</span>
-        </div>
-      </div>
-    )
-  }
-
-  if (step === '02') {
-    const palette: Array<{ n: number; state: 'ans' | 'rev' | 'no' | 'now' | 'new' }> = [
-      { n: 1, state: 'ans' },
-      { n: 2, state: 'ans' },
-      { n: 3, state: 'ans' },
-      { n: 4, state: 'no' },
-      { n: 5, state: 'ans' },
-      { n: 6, state: 'rev' },
-      { n: 7, state: 'ans' },
-      { n: 8, state: 'ans' },
-      { n: 9, state: 'no' },
-      { n: 10, state: 'ans' },
-      { n: 11, state: 'rev' },
-      { n: 12, state: 'ans' },
-      { n: 13, state: 'ans' },
-      { n: 14, state: 'now' },
-      { n: 15, state: 'new' },
-      { n: 16, state: 'new' },
-    ]
-    return (
-      <div className="formula-preview-card">
-        <div className="formula-preview-head">
-          <span className="formula-preview-kicker">{label}</span>
-          <span className="formula-preview-timer">01:42:18</span>
-        </div>
-        <p className="formula-cbt-question">
-          Q14. Which committee recommended the three-tier Panchayati Raj structure in India?
-        </p>
-        <div className="formula-cbt-opts">
-          <div className="formula-cbt-opt"><span>A</span>Ashok Mehta Committee</div>
-          <div className="formula-cbt-opt is-selected"><span>B</span>Balwant Rai Mehta Committee</div>
-          <div className="formula-cbt-opt"><span>C</span>L. M. Singhvi Committee</div>
-          <div className="formula-cbt-opt"><span>D</span>G. V. K. Rao Committee</div>
-        </div>
-        <div className="formula-cbt-palette-wrap">
-          <div className="formula-cbt-palette">
-            {palette.map((item) => (
-              <span key={item.n} className={`fp-${item.state}`}>{item.n}</span>
-            ))}
-          </div>
-          <div className="formula-preview-foot">
-            <span>+2.0 / -0.66 marking</span>
-            <span>Save &amp; Next · Hotkey Alt+S</span>
-          </div>
-        </div>
-      </div>
-    )
-  }
-
-  return (
-    <div className="formula-preview-card">
-      <div className="formula-preview-head">
-        <span className="formula-preview-kicker">{label}</span>
-        <span className="formula-preview-rank">Projected AIR 68</span>
-      </div>
-      <div className="formula-chart-wrap" aria-hidden="true">
-        <svg viewBox="0 0 360 132" className="formula-chart-svg">
-          <defs>
-            <linearGradient id="heftinTrendFill" x1="0" y1="0" x2="0" y2="1">
-              <stop offset="0%" stopColor="#00828e" stopOpacity="0.24" />
-              <stop offset="100%" stopColor="#00828e" stopOpacity="0.01" />
-            </linearGradient>
-          </defs>
-          <line x1="28" y1="22" x2="344" y2="22" stroke="#dcebed" strokeDasharray="3 4" />
-          <line x1="28" y1="58" x2="344" y2="58" stroke="#dcebed" strokeDasharray="3 4" />
-          <line x1="28" y1="94" x2="344" y2="94" stroke="#dcebed" strokeDasharray="3 4" />
-          <text x="0" y="26" fill="#64748b" fontSize="10" fontWeight="600">95%</text>
-          <text x="0" y="62" fill="#64748b" fontSize="10" fontWeight="600">75%</text>
-          <text x="0" y="98" fill="#64748b" fontSize="10" fontWeight="600">55%</text>
-          <path
-            d="M 40 88 L 98 76 L 156 64 L 214 52 L 272 36 L 330 24 L 330 108 L 40 108 Z"
-            fill="url(#heftinTrendFill)"
-          />
-          <path
-            d="M 40 88 L 98 76 L 156 64 L 214 52 L 272 36 L 330 24"
-            fill="none"
-            stroke="#00828e"
-            strokeWidth="2.5"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-          />
-          {[
-            { x: 40, y: 88, label: 'M1' },
-            { x: 98, y: 76, label: 'M2' },
-            { x: 156, y: 64, label: 'M3' },
-            { x: 214, y: 52, label: 'M4' },
-            { x: 272, y: 36, label: 'M5' },
-            { x: 330, y: 24, label: 'M6' },
-          ].map((pt) => (
-            <g key={pt.label}>
-              <circle cx={pt.x} cy={pt.y} r="4.5" fill="#ffffff" stroke="#00828e" strokeWidth="2.5" />
-              <text x={pt.x} y="124" textAnchor="middle" fill="#64748b" fontSize="10" fontWeight="600">
-                {pt.label}
-              </text>
-            </g>
-          ))}
-        </svg>
-      </div>
-      <div className="formula-telemetry-stats">
-        <div>
-          <strong>41.2s</strong>
-          <span>Avg. time / Q</span>
-        </div>
-        <div>
-          <strong>+6.4</strong>
-          <span>Skip-gain marks</span>
-        </div>
-        <div>
-          <strong>2.1%</strong>
-          <span>Negative risk</span>
-        </div>
-      </div>
-    </div>
-  )
-}
 
 interface TimelineStage {
   step: string
@@ -917,16 +759,10 @@ export function HomePage() {
                   </div>
                 )
 
-                const mediaCard = (
-                  <div className="timeline-card-media reveal-item">
-                    <FormulaStepPreview step={milestone.step} label={milestone.previewLabel} />
-                  </div>
-                )
-
                 return (
                   <div key={milestone.step} className="timeline-alt-row">
                     <div className="timeline-col-left">
-                      {isEven ? mediaCard : contentCard}
+                      {isEven ? null : contentCard}
                     </div>
 
                     <div className="timeline-node-center">
@@ -934,7 +770,7 @@ export function HomePage() {
                     </div>
 
                     <div className="timeline-col-right">
-                      {isEven ? contentCard : mediaCard}
+                      {isEven ? contentCard : null}
                     </div>
                   </div>
                 )

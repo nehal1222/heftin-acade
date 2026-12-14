@@ -140,276 +140,32 @@
   }
 }
 
-/* Section 01 (The Merit List Formula): Live UI preview cards replacing AI-generated images */
-.landing-page-root .formula-preview-card {
-  width: 100%;
-  background: #ffffff;
-  border: 1.5px solid rgba(0, 130, 142, 0.2);
-  border-radius: 22px;
-  padding: 24px 26px;
-  text-align: left;
-  box-shadow: 0 20px 44px -26px rgba(0, 72, 78, 0.24);
-  display: flex;
-  flex-direction: column;
-  gap: 18px;
+/* Section 01 (The Merit List Formula): Clean alternating write-up cards along timeline */
+.landing-page-root .timeline-alt-track::after {
+  display: none !important;
+  content: none !important;
+  animation: none !important;
 }
 
-.landing-page-root .formula-preview-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  padding-bottom: 14px;
-  border-bottom: 1px solid #e2eff0;
+.landing-page-root .timeline-alt-track::before {
+  animation: none !important;
+  background: linear-gradient(180deg, rgba(0, 130, 142, 0.22) 0%, #00828e 50%, rgba(0, 130, 142, 0.22) 100%) !important;
+  box-shadow: none !important;
 }
 
-.landing-page-root .formula-preview-kicker {
-  font-size: 12px;
-  font-weight: 700;
-  color: #00484e;
-  letter-spacing: 0.02em;
+.landing-page-root .timeline-alt-row {
+  margin-bottom: 64px;
 }
 
-.landing-page-root .formula-preview-meta {
-  font-size: 12px;
-  font-weight: 500;
-  color: #64748b;
-  font-variant-numeric: tabular-nums;
+.landing-page-root .timeline-alt-row:last-child {
+  margin-bottom: 0;
 }
 
-.landing-page-root .formula-preview-timer {
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-  font-size: 12.5px;
-  font-weight: 700;
-  color: #005b63;
-  font-variant-numeric: tabular-nums;
-}
-
-.landing-page-root .formula-preview-rank {
-  font-size: 12.5px;
-  font-weight: 700;
-  color: #00828e;
-  font-variant-numeric: tabular-nums;
-}
-
-.landing-page-root .formula-bars {
-  display: flex;
-  flex-direction: column;
-  gap: 13px;
-}
-
-.landing-page-root .formula-bar-row {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
-
-.landing-page-root .formula-bar-label {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 10px;
-  font-size: 13px;
-  font-weight: 600;
-  color: #0f172a;
-}
-
-.landing-page-root .formula-bar-nums {
-  display: inline-flex;
-  align-items: baseline;
-  gap: 10px;
-  font-variant-numeric: tabular-nums;
-}
-
-.landing-page-root .formula-bar-nums em {
-  font-style: normal;
-  font-size: 11.5px;
-  font-weight: 500;
-  color: #64748b;
-}
-
-.landing-page-root .formula-bar-nums strong {
-  font-size: 13px;
-  font-weight: 700;
-  color: #003439;
-}
-
-.landing-page-root .formula-bar-track {
-  width: 100%;
-  height: 7px;
-  border-radius: 999px;
-  background: #edf6f7;
-  overflow: hidden;
-}
-
-.landing-page-root .formula-bar-fill {
-  height: 100%;
-  border-radius: 999px;
-}
-
-.landing-page-root .formula-bar-fill.is-strong {
-  background: #00828e;
-}
-
-.landing-page-root .formula-bar-fill.is-warn {
-  background: #d97706;
-}
-
-.landing-page-root .formula-bar-fill.is-risk {
-  background: #dc2626;
-}
-
-.landing-page-root .formula-cbt-question {
-  font-size: 13.5px;
-  font-weight: 600;
-  line-height: 1.5;
-  color: #0f172a;
-}
-
-.landing-page-root .formula-cbt-opts {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 8px;
-}
-
-.landing-page-root .formula-cbt-opt {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 9px 11px;
-  border-radius: 10px;
-  border: 1px solid #d9eaec;
-  background: #f9fcfc;
-  font-size: 12px;
-  font-weight: 500;
-  color: #334155;
-  line-height: 1.3;
-}
-
-.landing-page-root .formula-cbt-opt span {
-  display: inline-grid;
-  place-items: center;
-  width: 22px;
-  height: 22px;
-  border-radius: 6px;
-  background: #e6f3f4;
-  color: #005b63;
-  font-size: 11px;
-  font-weight: 700;
-  flex-shrink: 0;
-}
-
-.landing-page-root .formula-cbt-opt.is-selected {
-  border-color: #00828e;
-  background: #eef8f9;
-  color: #003439;
-  font-weight: 600;
-}
-
-.landing-page-root .formula-cbt-opt.is-selected span {
-  background: #00828e;
-  color: #ffffff;
-}
-
-.landing-page-root .formula-cbt-palette-wrap {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-}
-
-.landing-page-root .formula-cbt-palette {
-  display: grid;
-  grid-template-columns: repeat(8, 1fr);
-  gap: 6px;
-}
-
-.landing-page-root .formula-cbt-palette span {
-  display: grid;
-  place-items: center;
-  height: 26px;
-  border-radius: 7px;
-  font-size: 11px;
-  font-weight: 700;
-  font-variant-numeric: tabular-nums;
-}
-
-.landing-page-root .formula-cbt-palette .fp-ans {
-  background: #15803d;
-  color: #ffffff;
-}
-
-.landing-page-root .formula-cbt-palette .fp-no {
-  background: #dc2626;
-  color: #ffffff;
-}
-
-.landing-page-root .formula-cbt-palette .fp-rev {
-  background: #6d28d9;
-  color: #ffffff;
-}
-
-.landing-page-root .formula-cbt-palette .fp-now {
-  background: #00828e;
-  color: #ffffff;
-  outline: 2px solid #003439;
-  outline-offset: 1px;
-}
-
-.landing-page-root .formula-cbt-palette .fp-new {
-  background: #edf6f7;
-  color: #64748b;
-}
-
-.landing-page-root .formula-chart-wrap {
-  width: 100%;
-  padding: 4px 0;
-}
-
-.landing-page-root .formula-chart-svg {
-  width: 100%;
-  height: auto;
-  display: block;
-}
-
-.landing-page-root .formula-telemetry-stats {
-  display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: 12px;
-  padding-top: 14px;
-  border-top: 1px solid #e2eff0;
-}
-
-.landing-page-root .formula-telemetry-stats div {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-
-.landing-page-root .formula-telemetry-stats strong {
-  font-size: 18px;
-  font-weight: 800;
-  color: #003439;
-  font-variant-numeric: tabular-nums;
-  line-height: 1.2;
-}
-
-.landing-page-root .formula-telemetry-stats span {
-  font-size: 11.5px;
-  color: #64748b;
-}
-
-.landing-page-root .formula-preview-foot {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  flex-wrap: wrap;
-  gap: 8px;
-  padding-top: 12px;
-  border-top: 1px solid #e2eff0;
-  font-size: 11.5px;
-  font-weight: 600;
-  color: #64748b;
-  font-variant-numeric: tabular-nums;
+@media (max-width: 1024px) {
+  .landing-page-root .timeline-col-left:empty,
+  .landing-page-root .timeline-col-right:empty {
+    display: none !important;
+  }
 }
 
 /* Section 07 (Proven in Merit Lists): Editorial candidate outcomes & metrics grid */
@@ -567,18 +323,6 @@
 }
 
 @media (max-width: 640px) {
-  .landing-page-root .formula-preview-card {
-    padding: 18px;
-  }
-
-  .landing-page-root .formula-cbt-opts {
-    grid-template-columns: 1fr;
-  }
-
-  .landing-page-root .formula-cbt-palette {
-    grid-template-columns: repeat(8, 1fr);
-  }
-
   .landing-page-root .merit-proof-grid {
     grid-template-columns: 1fr;
     gap: 16px;
