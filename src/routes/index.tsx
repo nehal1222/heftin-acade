@@ -1,45 +1,124 @@
+import { lazy, Suspense } from 'react'
 import { Navigate, Route, Routes } from 'react-router-dom'
 import { ProtectedRoute } from '@/components/auth/ProtectedRoute'
 import { PublicOnlyRoute } from '@/components/auth/PublicOnlyRoute'
+import { Spinner } from '@/components/ui/Spinner'
 import { useAuth } from '@/contexts/useAuth'
 import { AuthLayout } from '@/layouts/AuthLayout'
 import { ACADEMY_ROUTES } from '@/lib/academy-routes'
 import { ROUTES } from '@/lib/constants'
 import { RIGHTS } from '@/lib/rights'
-import { AcademyAccessPage } from '@/pages/AcademyAccessPage'
-import { ActivityPage } from '@/pages/ActivityPage'
-import { AddAcademyPage } from '@/pages/AddAcademyPage'
-import { AnalyticsPage } from '@/pages/AnalyticsPage'
-import { BatchesPage } from '@/pages/BatchesPage'
-import { CatalogPage } from '@/pages/CatalogPage'
-import { ChangePasswordPage } from '@/pages/ChangePasswordPage'
-import { ContactPage } from '@/pages/ContactPage'
-import { CustomModulesPage } from '@/pages/CustomModulesPage'
-import { DashboardPage } from '@/pages/DashboardPage'
-import { DepartmentsPage } from '@/pages/DepartmentsPage'
-import { DesignSystemPage } from '@/pages/DesignSystemPage'
-import { ExamsPage } from '@/pages/ExamsPage'
-import { ExtraAdminPage } from '@/pages/ExtraAdminPage'
-import { ForgotPasswordPage } from '@/pages/ForgotPasswordPage'
-import { HomePage } from '@/pages/HomePage'
-import { LeadDetailPage } from '@/pages/LeadDetailPage'
-import { LeadsPage } from '@/pages/LeadsPage'
-import { LoginPage } from '@/pages/LoginPage'
-import { ModuleRequestsPage } from '@/pages/ModuleRequestsPage'
-import { NotFoundPage } from '@/pages/NotFoundPage'
-import { OnboardingRequestPage } from '@/pages/OnboardingRequestPage'
-import { OrgAdminPage } from '@/pages/OrgAdminPage'
-import { OrganizationAccessPage } from '@/pages/OrganizationAccessPage'
-import { PlatformAdminsPage } from '@/pages/PlatformAdminsPage'
-import { PlatformPage } from '@/pages/PlatformPage'
-import { QuestionBankPage } from '@/pages/QuestionBankPage'
-import { QuotasPage } from '@/pages/QuotasPage'
-import { ResetPasswordPage } from '@/pages/ResetPasswordPage'
-import { RolesPage } from '@/pages/RolesPage'
-import { SessionErrorPage } from '@/pages/SessionErrorPage'
-import { SettingsPage } from '@/pages/SettingsPage'
-import { SignupPage } from '@/pages/SignupPage'
-import { UsersPage } from '@/pages/UsersPage'
+
+const AcademyAccessPage = lazy(() =>
+  import('@/pages/AcademyAccessPage').then((m) => ({ default: m.AcademyAccessPage })),
+)
+const ActivityPage = lazy(() =>
+  import('@/pages/ActivityPage').then((m) => ({ default: m.ActivityPage })),
+)
+const AddAcademyPage = lazy(() =>
+  import('@/pages/AddAcademyPage').then((m) => ({ default: m.AddAcademyPage })),
+)
+const AnalyticsPage = lazy(() =>
+  import('@/pages/AnalyticsPage').then((m) => ({ default: m.AnalyticsPage })),
+)
+const BatchesPage = lazy(() =>
+  import('@/pages/BatchesPage').then((m) => ({ default: m.BatchesPage })),
+)
+const CatalogPage = lazy(() =>
+  import('@/pages/CatalogPage').then((m) => ({ default: m.CatalogPage })),
+)
+const ChangePasswordPage = lazy(() =>
+  import('@/pages/ChangePasswordPage').then((m) => ({ default: m.ChangePasswordPage })),
+)
+const ContactPage = lazy(() =>
+  import('@/pages/ContactPage').then((m) => ({ default: m.ContactPage })),
+)
+const CustomModulesPage = lazy(() =>
+  import('@/pages/CustomModulesPage').then((m) => ({ default: m.CustomModulesPage })),
+)
+const DashboardPage = lazy(() =>
+  import('@/pages/DashboardPage').then((m) => ({ default: m.DashboardPage })),
+)
+const DepartmentsPage = lazy(() =>
+  import('@/pages/DepartmentsPage').then((m) => ({ default: m.DepartmentsPage })),
+)
+const DesignSystemPage = lazy(() =>
+  import('@/pages/DesignSystemPage').then((m) => ({ default: m.DesignSystemPage })),
+)
+const ExamsPage = lazy(() =>
+  import('@/pages/ExamsPage').then((m) => ({ default: m.ExamsPage })),
+)
+const ExtraAdminPage = lazy(() =>
+  import('@/pages/ExtraAdminPage').then((m) => ({ default: m.ExtraAdminPage })),
+)
+const ForgotPasswordPage = lazy(() =>
+  import('@/pages/ForgotPasswordPage').then((m) => ({ default: m.ForgotPasswordPage })),
+)
+const HomePage = lazy(() =>
+  import('@/pages/HomePage').then((m) => ({ default: m.HomePage })),
+)
+const LeadDetailPage = lazy(() =>
+  import('@/pages/LeadDetailPage').then((m) => ({ default: m.LeadDetailPage })),
+)
+const LeadsPage = lazy(() =>
+  import('@/pages/LeadsPage').then((m) => ({ default: m.LeadsPage })),
+)
+const LoginPage = lazy(() =>
+  import('@/pages/LoginPage').then((m) => ({ default: m.LoginPage })),
+)
+const ModuleRequestsPage = lazy(() =>
+  import('@/pages/ModuleRequestsPage').then((m) => ({ default: m.ModuleRequestsPage })),
+)
+const NotFoundPage = lazy(() =>
+  import('@/pages/NotFoundPage').then((m) => ({ default: m.NotFoundPage })),
+)
+const OnboardingRequestPage = lazy(() =>
+  import('@/pages/OnboardingRequestPage').then((m) => ({ default: m.OnboardingRequestPage })),
+)
+const OrgAdminPage = lazy(() =>
+  import('@/pages/OrgAdminPage').then((m) => ({ default: m.OrgAdminPage })),
+)
+const OrganizationAccessPage = lazy(() =>
+  import('@/pages/OrganizationAccessPage').then((m) => ({ default: m.OrganizationAccessPage })),
+)
+const PlatformAdminsPage = lazy(() =>
+  import('@/pages/PlatformAdminsPage').then((m) => ({ default: m.PlatformAdminsPage })),
+)
+const PlatformPage = lazy(() =>
+  import('@/pages/PlatformPage').then((m) => ({ default: m.PlatformPage })),
+)
+const QuestionBankPage = lazy(() =>
+  import('@/pages/QuestionBankPage').then((m) => ({ default: m.QuestionBankPage })),
+)
+const QuotasPage = lazy(() =>
+  import('@/pages/QuotasPage').then((m) => ({ default: m.QuotasPage })),
+)
+const ResetPasswordPage = lazy(() =>
+  import('@/pages/ResetPasswordPage').then((m) => ({ default: m.ResetPasswordPage })),
+)
+const RolesPage = lazy(() =>
+  import('@/pages/RolesPage').then((m) => ({ default: m.RolesPage })),
+)
+const SessionErrorPage = lazy(() =>
+  import('@/pages/SessionErrorPage').then((m) => ({ default: m.SessionErrorPage })),
+)
+const SettingsPage = lazy(() =>
+  import('@/pages/SettingsPage').then((m) => ({ default: m.SettingsPage })),
+)
+const SignupPage = lazy(() =>
+  import('@/pages/SignupPage').then((m) => ({ default: m.SignupPage })),
+)
+const UsersPage = lazy(() =>
+  import('@/pages/UsersPage').then((m) => ({ default: m.UsersPage })),
+)
+
+function RouteFallback() {
+  return (
+    <div className="flex min-h-[60vh] items-center justify-center">
+      <Spinner size="md" />
+    </div>
+  )
+}
 
 function ExtraAdminRoute() {
   const { access } = useAuth()
@@ -130,8 +209,9 @@ function ExamsAccessRoute({ children }: { children: React.ReactNode }) {
 
 export function AppRouter() {
   return (
-    <Routes>
-      <Route path={ROUTES.HOME} element={<HomePage />} />
+    <Suspense fallback={<RouteFallback />}>
+      <Routes>
+        <Route path={ROUTES.HOME} element={<HomePage />} />
       <Route path="/unified" element={<Navigate to={ROUTES.LOGIN} replace />} />
       <Route path="/auth-suite" element={<Navigate to={ROUTES.LOGIN} replace />} />
       <Route path="/auth-samples" element={<Navigate to={ROUTES.LOGIN} replace />} />
@@ -359,5 +439,6 @@ export function AppRouter() {
         <Route path={ROUTES.NOT_FOUND} element={<NotFoundPage />} />
       </Route>
     </Routes>
+    </Suspense>
   )
 }

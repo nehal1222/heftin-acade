@@ -1,3 +1,5 @@
+import api from '@/lib/axios'
+import { listAll } from '@/lib/pagination'
 import { getAccessToken } from '@/lib/storage'
 import { developmentAuthService } from '@/services/development-auth.service'
 import type {
@@ -25,11 +27,6 @@ export function extractCatalogModules(data: unknown): ModuleOut[] {
   return []
 }
 
-async function getApiClient() {
-  const mod = await import('@/lib/axios')
-  return mod.default
-}
-
 export const catalogService = {
   async listModules(): Promise<ModuleOut[]> {
     if (developmentAuthService.shouldUseLocalStore(getAccessToken())) {
@@ -37,8 +34,6 @@ export const catalogService = {
       return devAcademyMock.listCatalogModules()
     }
 
-    const api = await getApiClient()
-    const { listAll } = await import('../lib/pagination')
     return listAll(async (skip, limit) => {
       const { data } = await api.get<
         ModuleOut[] | { total?: number; items?: ModuleOut[]; data?: ModuleOut[] }
@@ -58,8 +53,6 @@ export const catalogService = {
       return devAcademyMock.listCatalogRights(params)
     }
 
-    const api = await getApiClient()
-    const { listAll } = await import('../lib/pagination')
     return listAll(async (skip, limit) => {
       const { data } = await api.get<
         RightOut[] | { total?: number; items?: RightOut[]; data?: RightOut[] }
