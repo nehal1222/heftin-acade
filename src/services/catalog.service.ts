@@ -1,3 +1,5 @@
+import api from '@/lib/axios'
+import { listAll } from '@/lib/pagination'
 import { getAccessToken } from '@/lib/storage'
 import { developmentAuthService } from '@/services/development-auth.service'
 import type {
@@ -5,7 +7,6 @@ import type {
   ModuleOut,
   RightOut,
 } from '@/types/catalog'
-
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
@@ -23,22 +24,13 @@ export function extractCatalogModules(data: unknown): ModuleOut[] {
     }
   }
   return []
-}
-
-async function getApiClient() {
-  const mod = await import('@/lib/axios')
-  return mod.default
-}
-
-export const catalogService = {
+}export const catalogService = {
   async listModules(): Promise<ModuleOut[]> {
     if (developmentAuthService.shouldUseLocalStore(getAccessToken())) {
       const { devAcademyMock } = await import('./dev/academy.mock')
       return devAcademyMock.listCatalogModules()
     }
 
-    const api = await getApiClient()
-    const { listAll } = await import('../lib/pagination')
     return listAll(async (skip, limit) => {
       const { data } = await api.get<
         ModuleOut[] | { total?: number; items?: ModuleOut[]; data?: ModuleOut[] }
@@ -58,8 +50,6 @@ export const catalogService = {
       return devAcademyMock.listCatalogRights(params)
     }
 
-    const api = await getApiClient()
-    const { listAll } = await import('../lib/pagination')
     return listAll(async (skip, limit) => {
       const { data } = await api.get<
         RightOut[] | { total?: number; items?: RightOut[]; data?: RightOut[] }

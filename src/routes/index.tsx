@@ -1,11 +1,21 @@
+
+import { lazy, Suspense } from 'react'
 import { Navigate, Route, Routes } from 'react-router-dom'
+
 import { ProtectedRoute } from '@/components/auth/ProtectedRoute'
 import { PublicOnlyRoute } from '@/components/auth/PublicOnlyRoute'
+import { Spinner } from '@/components/ui/Spinner'
+
 import { useAuth } from '@/contexts/useAuth'
+
+import { AppLayout } from '@/layouts/AppLayout'
 import { AuthLayout } from '@/layouts/AuthLayout'
+
 import { ACADEMY_ROUTES } from '@/lib/academy-routes'
+import { resolveDashboardView } from '@/lib/dashboard-view'
 import { ROUTES } from '@/lib/constants'
 import { RIGHTS } from '@/lib/rights'
+
 import { AcademyAccessPage } from '@/pages/AcademyAccessPage'
 import { ActivityPage } from '@/pages/ActivityPage'
 import { AddAcademyPage } from '@/pages/AddAcademyPage'
@@ -15,7 +25,6 @@ import { CatalogPage } from '@/pages/CatalogPage'
 import { ChangePasswordPage } from '@/pages/ChangePasswordPage'
 import { ContactPage } from '@/pages/ContactPage'
 import { CustomModulesPage } from '@/pages/CustomModulesPage'
-import { DashboardPage } from '@/pages/DashboardPage'
 import { DepartmentsPage } from '@/pages/DepartmentsPage'
 import { DesignSystemPage } from '@/pages/DesignSystemPage'
 import { ExamsPage } from '@/pages/ExamsPage'
@@ -41,9 +50,90 @@ import { SettingsPage } from '@/pages/SettingsPage'
 import { SignupPage } from '@/pages/SignupPage'
 import { UsersPage } from '@/pages/UsersPage'
 
+// ============================================================
+// 1. LAZY-LOADED DASHBOARDS
+// ============================================================
+
+const SuperAdminDashboard = lazy(() =>
+  import('@/components/dashboard/SuperAdminDashboard').then((m) => ({
+    default: m.SuperAdminDashboard,
+  })),
+)
+
+const OrgAdminDashboard = lazy(() =>
+  import('@/components/dashboard/OrgAdminDashboard').then((m) => ({
+    default: m.OrgAdminDashboard,
+  })),
+)
+
+const FacultyDashboard = lazy(() =>
+  import('@/components/dashboard/FacultyDashboard').then((m) => ({
+    default: m.FacultyDashboard,
+  })),
+)
+
+const StudentDashboard = lazy(() =>
+  import('@/components/dashboard/StudentDashboard').then((m) => ({
+    default: m.StudentDashboard,
+  })),
+)
+
+// ============================================================
+// 2. DASHBOARD PAGE
+// ============================================================
+
+export function DashboardPage() {
+  const { user, access } = useAuth()
+
+  if (!user) return null
+
+  const view = resolveDashboardView(access, user.rights ?? [])
+
+  return (
+    <AppLayout>
+      <Suspense
+        fallback={
+          <div className="flex h-64 items-center justify-center">
+            <Spinner size="md" />
+          </div>
+        }
+      >
+        {view === 'super_admin' && <SuperAdminDashboard />}
+        {view === 'org_admin' && <OrgAdminDashboard />}
+        {view === 'faculty' && <FacultyDashboard />}
+        {view === 'student' && <StudentDashboard />}
+      </Suspense>
+    </AppLayout>
+  )
+}
+
+// ============================================================
+// 3. LAZY PAGE HELPER
+// ============================================================
+
+function lazyPage<
+  T extends Record<string, React.ComponentType<any>>,
+  K extends keyof T,
+>(
+  loader: () => Promise<T>,
+  exportName: K,
+) {
+  return lazy(async () => {
+    const mod = await loader()
+    return { default: mod[exportName] }
+  })
+}
+
+// ============================================================
+// 4. ROUTE GUARDS
+// ============================================================
+
+// Extra Admin Route
 function ExtraAdminRoute() {
   const { access } = useAuth()
+
   const isSupportedAdmin = access.heftin_admin || access.org_admin
+
   const requiredRights = access.heftin_admin
     ? [
         RIGHTS.PLATFORM_ORGS_VIEW,
@@ -60,12 +150,16 @@ function ExtraAdminRoute() {
       ]
 
   return (
-    <ProtectedRoute allowed={isSupportedAdmin} requiredRights={requiredRights}>
+    <ProtectedRoute
+      allowed={isSupportedAdmin}
+      requiredRights={requiredRights}
+    >
       <ExtraAdminPage />
     </ProtectedRoute>
   )
 }
 
+// Platform Admin Route
 function PlatformAdminRoute({
   children,
   requiredRights,
@@ -74,64 +168,167 @@ function PlatformAdminRoute({
   requiredRights?: readonly string[]
 }) {
   const { access } = useAuth()
+
   const isPlatformAdmin = access?.heftin_admin === true
+
   const resolvedRights = requiredRights ?? [
     RIGHTS.PLATFORM_ORGS_VIEW,
     RIGHTS.PLATFORM_CEILINGS_EDIT,
   ]
 
   return (
-    <ProtectedRoute allowed={isPlatformAdmin} requiredRights={resolvedRights}>
+    <ProtectedRoute
+      allowed={isPlatformAdmin}
+      requiredRights={resolvedRights}
+    >
       {children}
     </ProtectedRoute>
   )
 }
 
-function AdminOnlyRoute({ children }: { children: React.ReactNode }) {
+// Admin Only Route
+function AdminOnlyRoute({
+  children,
+}: {
+  children: React.ReactNode
+}) {
   const { access } = useAuth()
+
   return (
-    <ProtectedRoute allowed={access.heftin_admin || access.org_admin}>
+    <ProtectedRoute
+      allowed={access.heftin_admin || access.org_admin}
+    >
       {children}
     </ProtectedRoute>
   )
 }
 
-function StaffOrAdminRoute({ children }: { children: React.ReactNode }) {
+// Staff or Admin Route
+function StaffOrAdminRoute({
+  children,
+}: {
+  children: React.ReactNode
+}) {
   const { access, hasRight } = useAuth()
+
   const allowed =
     !access.student &&
-    (access.heftin_admin || access.org_admin || hasRight(RIGHTS.TESTS_PUBLISH))
-  return <ProtectedRoute allowed={allowed}>{children}</ProtectedRoute>
+    (
+      access.heftin_admin ||
+      access.org_admin ||
+      hasRight(RIGHTS.TESTS_PUBLISH)
+    )
+
+  return (
+    <ProtectedRoute allowed={allowed}>
+      {children}
+    </ProtectedRoute>
+  )
 }
 
-function ExamsAccessRoute({ children }: { children: React.ReactNode }) {
+// Exams Access Route
+function ExamsAccessRoute({
+  children,
+}: {
+  children: React.ReactNode
+}) {
   const { access, hasRight } = useAuth()
+
   const allowed =
     access.heftin_admin ||
     access.org_admin ||
     hasRight(RIGHTS.TESTS_VIEW) ||
     hasRight(RIGHTS.TESTS_PUBLISH)
-  return <ProtectedRoute allowed={allowed}>{children}</ProtectedRoute>
+
+  return (
+    <ProtectedRoute allowed={allowed}>
+      {children}
+    </ProtectedRoute>
+  )
 }
+
+// ============================================================
+// 5. APPLICATION ROUTER
+// ============================================================
 
 export function AppRouter() {
   return (
     <Routes>
-      <Route path={ROUTES.HOME} element={<HomePage />} />
-      <Route path="/unified" element={<Navigate to={ROUTES.LOGIN} replace />} />
-      <Route path="/auth-suite" element={<Navigate to={ROUTES.LOGIN} replace />} />
-      <Route path="/auth-samples" element={<Navigate to={ROUTES.LOGIN} replace />} />
-      <Route path="/session-lifecycle" element={<Navigate to={ROUTES.SESSION_ERROR} replace />} />
-      <Route path={ROUTES.SIGNUP} element={<SignupPage />} />
-      <Route path={ROUTES.CONTACT} element={<ContactPage />} />
-      <Route path={ROUTES.REQUEST_ACCESS} element={<OnboardingRequestPage />} />
-      <Route path={ROUTES.SESSION_ERROR} element={<SessionErrorPage />} />
+
+      {/* PUBLIC ROUTES */}
+
+      <Route
+        path={ROUTES.HOME}
+        element={<HomePage />}
+      />
+
+      <Route
+        path="/unified"
+        element={<Navigate to={ROUTES.LOGIN} replace />}
+      />
+
+      <Route
+        path="/auth-suite"
+        element={<Navigate to={ROUTES.LOGIN} replace />}
+      />
+
+      <Route
+        path="/auth-samples"
+        element={<Navigate to={ROUTES.LOGIN} replace />}
+      />
+
+      <Route
+        path="/session-lifecycle"
+        element={<Navigate to={ROUTES.SESSION_ERROR} replace />}
+      />
+
+      <Route
+        path={ROUTES.SIGNUP}
+        element={<SignupPage />}
+      />
+
+      <Route
+        path={ROUTES.CONTACT}
+        element={<ContactPage />}
+      />
+
+      <Route
+        path={ROUTES.REQUEST_ACCESS}
+        element={<OnboardingRequestPage />}
+      />
+
+      <Route
+        path={ROUTES.SESSION_ERROR}
+        element={<SessionErrorPage />}
+      />
+
+      {/* PROTECTED ROUTES */}
 
       <Route element={<ProtectedRoute />}>
-        <Route path={ROUTES.CHANGE_PASSWORD} element={<ChangePasswordPage />} />
-        <Route path={ROUTES.DASHBOARD} element={<DashboardPage />} />
-        <Route path={ROUTES.WORKSPACE} element={<Navigate to={ROUTES.DASHBOARD} replace />} />
-        <Route path={ROUTES.EXTRA_ADMIN} element={<ExtraAdminRoute />} />
+
+        <Route
+          path={ROUTES.CHANGE_PASSWORD}
+          element={<ChangePasswordPage />}
+        />
+
+        <Route
+          path={ROUTES.DASHBOARD}
+          element={<DashboardPage />}
+        />
+
+        <Route
+          path={ROUTES.WORKSPACE}
+          element={
+            <Navigate to={ROUTES.DASHBOARD} replace />
+          }
+        />
+
+        <Route
+          path={ROUTES.EXTRA_ADMIN}
+          element={<ExtraAdminRoute />}
+        />
+
+        {/* EXAMS */}
 
         <Route
           path={ACADEMY_ROUTES.EXAMS}
@@ -142,6 +339,8 @@ export function AppRouter() {
           }
         />
 
+        {/* QUESTION BANK */}
+
         <Route
           path={ACADEMY_ROUTES.QUESTION_BANK}
           element={
@@ -150,6 +349,8 @@ export function AppRouter() {
             </StaffOrAdminRoute>
           }
         />
+
+        {/* MODULE REQUESTS */}
 
         <Route
           path={ACADEMY_ROUTES.MODULE_REQUESTS}
@@ -160,6 +361,8 @@ export function AppRouter() {
           }
         />
 
+        {/* ACTIVITY */}
+
         <Route
           path={ACADEMY_ROUTES.ACTIVITY}
           element={
@@ -169,8 +372,19 @@ export function AppRouter() {
           }
         />
 
-        <Route path={ACADEMY_ROUTES.ANALYTICS} element={<AnalyticsPage />} />
-        <Route path={ACADEMY_ROUTES.SETTINGS} element={<SettingsPage />} />
+        {/* ANALYTICS AND SETTINGS */}
+
+        <Route
+          path={ACADEMY_ROUTES.ANALYTICS}
+          element={<AnalyticsPage />}
+        />
+
+        <Route
+          path={ACADEMY_ROUTES.SETTINGS}
+          element={<SettingsPage />}
+        />
+
+        {/* ADD ACADEMY */}
 
         <Route
           path={ACADEMY_ROUTES.ADD_ACADEMY}
@@ -180,6 +394,8 @@ export function AppRouter() {
             </PlatformAdminRoute>
           }
         />
+
+        {/* ACADEMY ACCESS */}
 
         <Route
           path={ACADEMY_ROUTES.ACADEMY_ACCESS}
@@ -197,6 +413,8 @@ export function AppRouter() {
           }
         />
 
+        {/* PLATFORM ADMINS */}
+
         <Route
           path={ACADEMY_ROUTES.PLATFORM_ADMINS}
           element={
@@ -205,6 +423,8 @@ export function AppRouter() {
             </PlatformAdminRoute>
           }
         />
+
+        {/* QUOTAS */}
 
         <Route
           path={ACADEMY_ROUTES.QUOTAS}
@@ -215,6 +435,8 @@ export function AppRouter() {
           }
         />
 
+        {/* USERS */}
+
         <Route
           path={ROUTES.USERS}
           element={
@@ -223,6 +445,8 @@ export function AppRouter() {
             </ProtectedRoute>
           }
         />
+
+        {/* ROLES */}
 
         <Route
           path={ROUTES.ROLES}
@@ -233,32 +457,46 @@ export function AppRouter() {
           }
         />
 
+        {/* DEPARTMENTS */}
+
         <Route
           path={ROUTES.DEPARTMENTS}
           element={
-            <ProtectedRoute requiredRight={RIGHTS.DEPARTMENTS_VIEW}>
+            <ProtectedRoute
+              requiredRight={RIGHTS.DEPARTMENTS_VIEW}
+            >
               <DepartmentsPage />
             </ProtectedRoute>
           }
         />
 
+        {/* BATCHES */}
+
         <Route
           path={ROUTES.BATCHES}
           element={
-            <ProtectedRoute requiredRight={RIGHTS.BATCHES_VIEW}>
+            <ProtectedRoute
+              requiredRight={RIGHTS.BATCHES_VIEW}
+            >
               <BatchesPage />
             </ProtectedRoute>
           }
         />
 
+        {/* CUSTOM MODULES */}
+
         <Route
           path={ROUTES.CUSTOM_MODULES}
           element={
-            <ProtectedRoute requiredRight={RIGHTS.CUSTOM_MODULES_VIEW}>
+            <ProtectedRoute
+              requiredRight={RIGHTS.CUSTOM_MODULES_VIEW}
+            >
               <CustomModulesPage />
             </ProtectedRoute>
           }
         />
+
+        {/* PLATFORM */}
 
         <Route
           path={ROUTES.PLATFORM}
@@ -269,10 +507,14 @@ export function AppRouter() {
           }
         />
 
+        {/* LEADS */}
+
         <Route
           path={ROUTES.LEADS}
           element={
-            <PlatformAdminRoute requiredRights={[RIGHTS.PLATFORM_LEADS_VIEW]}>
+            <PlatformAdminRoute
+              requiredRights={[RIGHTS.PLATFORM_LEADS_VIEW]}
+            >
               <LeadsPage />
             </PlatformAdminRoute>
           }
@@ -281,22 +523,38 @@ export function AppRouter() {
         <Route
           path={`${ROUTES.LEADS}/:leadId`}
           element={
-            <PlatformAdminRoute requiredRights={[RIGHTS.PLATFORM_LEADS_VIEW]}>
+            <PlatformAdminRoute
+              requiredRights={[RIGHTS.PLATFORM_LEADS_VIEW]}
+            >
               <LeadDetailPage />
             </PlatformAdminRoute>
           }
         />
 
+        {/* ORGANIZATION ADMIN */}
+
         <Route
           path={ROUTES.ORG_ADMIN}
           element={
-            <ProtectedRoute requiredRight={RIGHTS.ROLES_VIEW} allowOrgAdmin>
+            <ProtectedRoute
+              requiredRight={RIGHTS.ROLES_VIEW}
+              allowOrgAdmin
+            >
               <OrgAdminPage />
             </ProtectedRoute>
           }
         />
 
-        <Route path={ROUTES.SUPER_ADMIN} element={<Navigate to={ROUTES.CATALOG} replace />} />
+        {/* SUPER ADMIN REDIRECT */}
+
+        <Route
+          path={ROUTES.SUPER_ADMIN}
+          element={
+            <Navigate to={ROUTES.CATALOG} replace />
+          }
+        />
+
+        {/* ORGANIZATION ACCESS */}
 
         <Route
           path={ROUTES.PLATFORM_ORG_ACCESS}
@@ -314,6 +572,8 @@ export function AppRouter() {
           }
         />
 
+        {/* CATALOG */}
+
         <Route
           path={ROUTES.CATALOG}
           element={
@@ -329,21 +589,51 @@ export function AppRouter() {
           }
         />
 
+        {/* DESIGN SYSTEM */}
+
         <Route
           path={ROUTES.DESIGN_SYSTEM}
-          element={import.meta.env.DEV ? <DesignSystemPage /> : <NotFoundPage />}
+          element={
+            import.meta.env.DEV
+              ? <DesignSystemPage />
+              : <NotFoundPage />
+          }
         />
+
       </Route>
+
+      {/* AUTHENTICATION ROUTES */}
 
       <Route element={<AuthLayout />}>
+
         <Route element={<PublicOnlyRoute />}>
-          <Route path={ROUTES.LOGIN} element={<LoginPage />} />
-          <Route path={ROUTES.FORGOT_PASSWORD} element={<ForgotPasswordPage />} />
-          <Route path={ROUTES.RESET_PASSWORD} element={<ResetPasswordPage />} />
+
+          <Route
+            path={ROUTES.LOGIN}
+            element={<LoginPage />}
+          />
+
+          <Route
+            path={ROUTES.FORGOT_PASSWORD}
+            element={<ForgotPasswordPage />}
+          />
+
+          <Route
+            path={ROUTES.RESET_PASSWORD}
+            element={<ResetPasswordPage />}
+          />
+
         </Route>
 
-        <Route path={ROUTES.NOT_FOUND} element={<NotFoundPage />} />
+        {/* NOT FOUND */}
+
+        <Route
+          path={ROUTES.NOT_FOUND}
+          element={<NotFoundPage />}
+        />
+
       </Route>
+
     </Routes>
   )
 }
