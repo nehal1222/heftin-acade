@@ -14,8 +14,8 @@ export function AppNavigation({
   onNavigate,
   tone = 'light',
 }: AppNavigationProps) {
-  const { access, user } = useAuth()
-  const groups = getSidebarGroups(user?.rights ?? [], access).map((group) => ({
+  const { access, rightsSet } = useAuth()
+  const groups = getSidebarGroups(Array.from(rightsSet), access).map((group) => ({
     ...group,
     items: includeDashboard
       ? group.items
@@ -23,12 +23,12 @@ export function AppNavigation({
   })).filter((group) => group.items.length > 0)
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-1.5">
       {groups.map((group) => (
         <div key={group.label} className="space-y-0.5">
           <p
             className={cn(
-              'px-3 pb-1 text-[10px] font-semibold tracking-wider uppercase',
+              'px-2 pt-1 pb-0.5 text-[10px] font-semibold tracking-wider uppercase',
               tone === 'brand' ? 'text-white/55' : 'text-muted',
             )}
           >
@@ -43,7 +43,7 @@ export function AppNavigation({
                 onClick={onNavigate}
                 className={({ isActive }) =>
                   cn(
-                    'flex items-center gap-3 rounded-control px-3 py-2 text-body-sm font-medium transition-colors',
+                    'flex items-center gap-2 rounded-control px-2 py-1 text-[13px] font-medium leading-tight transition-colors',
                     tone === 'brand'
                       ? isActive
                         ? 'bg-white/18 text-white shadow-xs'
@@ -54,7 +54,7 @@ export function AppNavigation({
                   )
                 }
               >
-                <Icon size={16} aria-hidden="true" />
+                <Icon size={14} aria-hidden="true" />
                 <span className="truncate">{item.label}</span>
               </NavLink>
             )

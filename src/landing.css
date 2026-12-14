@@ -338,3 +338,10 @@
     gap: 12px;
   }
 }
+
+/* Preserve position: sticky across app shells while preventing horizontal overflow */
+html,
+body,
+#root {
+  overflow-x: clip !important;
+}

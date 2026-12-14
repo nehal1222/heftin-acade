@@ -9,6 +9,8 @@ import type { RightCode } from '@/types/auth'
 import { getPasswordChangeState } from '@/lib/password-change'
 import { getBlockedView } from '@/lib/route-access'
 
+import { isRightLockedBySuperAdmin } from '@/lib/role-locks'
+
 type ProtectedRouteProps = {
   children?: ReactNode
   allowed?: boolean
@@ -26,7 +28,17 @@ export function ProtectedRoute({
   anyOfRights,
   allowOrgAdmin = false,
 }: ProtectedRouteProps) {
-  const { access, user, rightsSet, hasRight, isAuthenticated, isLoading, sessionError, passwordChangeRequired } = useAuth()
+  const {
+    access,
+    user,
+    rightsSet,
+    lockedModules,
+    hasRight,
+    isAuthenticated,
+    isLoading,
+    sessionError,
+    passwordChangeRequired,
+  } = useAuth()
   const location = useLocation()
   const navigate = useNavigate()
 
@@ -54,13 +66,24 @@ export function ProtectedRoute({
     return <Navigate to={ROUTES.CHANGE_PASSWORD} replace />
   }
 
-  // All specified rights must be available.
-  const isOrgAdminBypass = allowOrgAdmin && access.org_admin
+  if (access.heftin_admin) {
+    return children ?? <Outlet />
+  }
+
+  const requiredLocked =
+    (requiredRight !== undefined && isRightLockedBySuperAdmin(requiredRight, lockedModules)) ||
+    (requiredRights?.some((right) => isRightLockedBySuperAdmin(right, lockedModules)) ?? false) ||
+    (anyOfRights !== undefined &&
+      anyOfRights.length > 0 &&
+      anyOfRights.every((right) => isRightLockedBySuperAdmin(right, lockedModules)))
+
+  // All specified rights must be available, unless org_admin bypasses an unlocked feature.
+  const isOrgAdminBypass = allowOrgAdmin && access.org_admin && !requiredLocked
   const missingRequiredRight =
     !allowed ||
     (requiredRight !== undefined && !isOrgAdminBypass && !hasRight(requiredRight)) ||
-    (requiredRights?.some((right) => !hasRight(right)) ?? false)
-    || (anyOfRights !== undefined && !anyOfRights.some((right) => hasRight(right)))
+    (requiredRights?.some((right) => !hasRight(right)) ?? false) ||
+    (anyOfRights !== undefined && !anyOfRights.some((right) => hasRight(right)))
 
   if (missingRequiredRight) {
     const blockedView = getBlockedView({
@@ -71,7 +94,13 @@ export function ProtectedRoute({
     return (
       <AppLayout>
         <div className="flex flex-col items-center">
-          {blockedView === 'empty' ? (
+          {requiredLocked ? (
+            <AsyncState
+              state="forbidden"
+              title="Feature locked by Super Admin"
+              description="This feature has been locked by the Super Admin for your role."
+            />
+          ) : blockedView === 'empty' ? (
             <AsyncState
               state="empty"
               description="Your organization has not granted any modules to this account yet."

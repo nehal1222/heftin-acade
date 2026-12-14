@@ -110,54 +110,54 @@ export function AppLayout({ children, nav, title }: AppLayoutProps) {
 
   return (
     <div className="flex min-h-screen bg-surface text-foreground">
-      {/* Desktop Sidebar */}
-      <aside className="hidden w-64 shrink-0 flex-col border-r border-border bg-card lg:flex">
-        <div className="flex h-16 items-center gap-3 border-b border-border px-4">
-          <Link to={ROUTES.DASHBOARD} className="flex min-w-0 items-center gap-2.5">
+      {/* Desktop Sidebar (fixed/static) */}
+      <aside className="fixed inset-y-0 left-0 z-40 hidden w-56 flex-col overflow-y-auto border-r border-border bg-card lg:flex">
+        <div className="flex h-11 shrink-0 items-center gap-2 border-b border-border px-3">
+          <Link to={ROUTES.DASHBOARD} className="flex min-w-0 items-center gap-2">
             <img
               src="/heftin-logo.png"
               alt="Heftin Academy"
-              className="h-9 w-9 shrink-0 rounded-control border border-border bg-white object-cover"
+              className="h-6 w-6 shrink-0 rounded-control border border-border bg-white object-cover"
             />
-            <div className="min-w-0">
-              <p className="truncate font-display text-sm font-semibold tracking-tight text-foreground-strong">
+            <div className="min-w-0 leading-tight">
+              <p className="truncate font-display text-xs font-semibold tracking-tight text-foreground-strong">
                 {brandTitle}
               </p>
-              <p className="truncate text-[11px] text-muted">{workspaceLabel}</p>
+              <p className="truncate text-[10px] text-muted">{workspaceLabel}</p>
             </div>
           </Link>
         </div>
 
-        <nav className="flex-1 overflow-y-auto px-4 py-5">{navigation}</nav>
+        <nav className="px-2 py-1.5">{navigation}</nav>
 
-        <div className="space-y-3 border-t border-border p-4">
+        <div className="space-y-1 border-t border-border p-2">
           <Link
             to={ROUTES.CHANGE_PASSWORD}
             className={cn(
-              'flex items-center gap-2.5 rounded-control px-3 py-2.5 text-xs font-medium transition-colors',
+              'flex items-center gap-2 rounded-control px-2 py-1 text-xs font-medium transition-colors',
               location.pathname === ROUTES.CHANGE_PASSWORD
                 ? 'bg-primary-soft text-primary-dark'
                 : 'text-muted hover:bg-surface hover:text-foreground-strong',
             )}
           >
-            <KeyRound size={15} aria-hidden="true" />
+            <KeyRound size={13} aria-hidden="true" />
             <span>Change password</span>
           </Link>
 
-          <div className="flex items-center gap-3 rounded-control border border-border bg-surface px-3 py-2.5">
+          <div className="flex items-center gap-2 rounded-control border border-border bg-surface px-2 py-1.5">
             <Link
               to={ACADEMY_ROUTES.SETTINGS}
-              className="flex min-w-0 flex-1 items-center gap-2.5"
+              className="flex min-w-0 flex-1 items-center gap-2"
               title="Open My Profile"
             >
-              <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-primary-soft text-xs font-bold text-primary-dark">
+              <div className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-primary-soft text-[10px] font-bold text-primary-dark">
                 {initials}
               </div>
-              <div className="min-w-0 flex-1">
+              <div className="min-w-0 flex-1 leading-tight">
                 <p className="truncate text-xs font-semibold text-foreground-strong">
                   {user?.full_name || user?.email || 'Account'}
                 </p>
-                <p className="mt-0.5 truncate text-[11px] text-muted">{roleLabel}</p>
+                <p className="truncate text-[10px] text-muted">{roleLabel}</p>
               </div>
             </Link>
             <button
@@ -165,9 +165,9 @@ export function AppLayout({ children, nav, title }: AppLayoutProps) {
               onClick={() => void handleLogout()}
               title="Sign out"
               aria-label="Sign out"
-              className="rounded-control p-1.5 text-muted transition-colors hover:bg-primary-soft hover:text-primary-dark"
+              className="rounded-control p-1 text-muted transition-colors hover:bg-primary-soft hover:text-primary-dark"
             >
-              <LogOut size={15} />
+              <LogOut size={13} />
             </button>
           </div>
         </div>
@@ -182,15 +182,15 @@ export function AppLayout({ children, nav, title }: AppLayoutProps) {
           }}
         >
           <div className="fixed inset-0 bg-primary-shade-5/45 backdrop-blur-[1px]" />
-          <aside className="relative z-10 flex w-72 max-w-[85vw] flex-col border-r border-border bg-card shadow-2xl">
-            <div className="flex h-16 items-center justify-between border-b border-border px-4">
-              <div className="flex items-center gap-2.5">
+          <aside className="relative z-10 flex w-60 max-w-[85vw] flex-col overflow-y-auto border-r border-border bg-card shadow-2xl">
+            <div className="flex h-11 shrink-0 items-center justify-between border-b border-border px-3">
+              <div className="flex items-center gap-2">
                 <img
                   src="/heftin-logo.png"
                   alt="Heftin Academy"
-                  className="h-8 w-8 rounded-control border border-border bg-white object-cover"
+                  className="h-6 w-6 rounded-control border border-border bg-white object-cover"
                 />
-                <span className="font-display text-sm font-semibold text-foreground-strong">
+                <span className="font-display text-xs font-semibold text-foreground-strong">
                   {brandTitle}
                 </span>
               </div>
@@ -198,27 +198,27 @@ export function AppLayout({ children, nav, title }: AppLayoutProps) {
                 type="button"
                 onClick={() => setDrawerOpen(false)}
                 aria-label="Close navigation"
-                className="rounded-control p-1.5 text-muted hover:bg-surface hover:text-foreground-strong"
+                className="rounded-control p-1 text-muted hover:bg-surface hover:text-foreground-strong"
               >
-                <X size={18} />
+                <X size={16} />
               </button>
             </div>
-            <nav className="flex-1 overflow-y-auto px-4 py-5">{navigation}</nav>
-            <div className="space-y-3 border-t border-border p-4">
+            <nav className="px-2 py-1.5">{navigation}</nav>
+            <div className="space-y-1 border-t border-border p-2">
               <Link
                 to={ROUTES.CHANGE_PASSWORD}
                 onClick={() => setDrawerOpen(false)}
-                className="flex w-full items-center justify-center gap-2 rounded-control border border-border bg-card px-3.5 py-2.5 text-xs font-semibold text-foreground-strong hover:bg-surface"
+                className="flex w-full items-center justify-center gap-2 rounded-control border border-border bg-card px-2.5 py-1.5 text-xs font-semibold text-foreground-strong hover:bg-surface"
               >
-                <KeyRound size={14} />
+                <KeyRound size={13} />
                 Change password
               </Link>
               <button
                 type="button"
                 onClick={() => void handleLogout()}
-                className="flex w-full items-center justify-center gap-2 rounded-control border border-border bg-surface px-3.5 py-2.5 text-xs font-semibold text-foreground-strong hover:bg-primary-soft hover:text-primary-dark"
+                className="flex w-full items-center justify-center gap-2 rounded-control border border-border bg-surface px-2.5 py-1.5 text-xs font-semibold text-foreground-strong hover:bg-primary-soft hover:text-primary-dark"
               >
-                <LogOut size={14} />
+                <LogOut size={13} />
                 Sign out
               </button>
             </div>
@@ -227,26 +227,26 @@ export function AppLayout({ children, nav, title }: AppLayoutProps) {
       )}
 
       {/* Main Content Shell */}
-      <div className="flex min-w-0 flex-1 flex-col">
-        <header className="sticky top-0 z-30 flex h-16 items-center justify-between gap-4 border-b border-border bg-card px-5 sm:px-8">
-          <div className="flex min-w-0 items-center gap-3">
+      <div className="flex min-w-0 flex-1 flex-col lg:pl-56">
+        <header className="sticky top-0 z-30 flex h-11 items-center justify-between gap-3 border-b border-border bg-card px-4 sm:px-5">
+          <div className="flex min-w-0 items-center gap-2.5">
             <button
               type="button"
               onClick={() => setDrawerOpen(true)}
               aria-label="Open navigation"
-              className="rounded-control p-1.5 text-muted hover:bg-surface hover:text-foreground-strong lg:hidden"
+              className="rounded-control p-1 text-muted hover:bg-surface hover:text-foreground-strong lg:hidden"
             >
-              <Menu size={20} />
+              <Menu size={18} />
             </button>
-            <h1 className="truncate font-display text-base font-semibold text-foreground-strong">
+            <h1 className="truncate font-display text-sm font-semibold text-foreground-strong">
               {pageTitle}
             </h1>
           </div>
 
-          <div className="flex items-center gap-3.5">
+          <div className="flex items-center gap-2">
             {showTestAuthSwitcher && (
-              <div className="hidden items-center gap-2 rounded-control border border-border bg-surface px-3 py-1.5 sm:flex">
-                <ShieldCheck size={14} className="text-primary" aria-hidden="true" />
+              <div className="hidden items-center gap-1.5 rounded-control border border-border bg-surface px-2.5 py-1 sm:flex">
+                <ShieldCheck size={13} className="text-primary" aria-hidden="true" />
                 <label htmlFor="role-switcher" className="sr-only">
                   Switch role workspace
                 </label>
@@ -273,15 +273,15 @@ export function AppLayout({ children, nav, title }: AppLayoutProps) {
 
             <Link
               to={ROUTES.CHANGE_PASSWORD}
-              className="hidden items-center gap-2 rounded-control border border-border bg-card px-3.5 py-1.5 text-xs font-semibold text-foreground transition-colors hover:bg-surface xl:inline-flex"
+              className="hidden items-center gap-1.5 rounded-control border border-border bg-card px-2.5 py-1 text-xs font-semibold text-foreground transition-colors hover:bg-surface xl:inline-flex"
             >
-              <KeyRound size={13} className="text-primary" aria-hidden="true" />
+              <KeyRound size={12} className="text-primary" aria-hidden="true" />
               Change password
             </Link>
 
             <span
               className={cn(
-                'hidden rounded-control border px-3 py-1.5 text-xs font-semibold md:inline-flex',
+                'hidden rounded-control border px-2.5 py-1 text-xs font-semibold md:inline-flex',
                 access.heftin_admin
                   ? 'border-primary/30 bg-primary-soft text-primary-dark'
                   : 'border-border bg-surface text-muted',
@@ -292,8 +292,8 @@ export function AppLayout({ children, nav, title }: AppLayoutProps) {
           </div>
         </header>
 
-        <main className="flex-1 p-5 sm:p-8">
-          <div className="mx-auto max-w-7xl space-y-6">
+        <main className="flex-1 px-4 py-4 sm:px-6 sm:py-5">
+          <div className="mx-auto max-w-7xl space-y-5">
             <PasswordReminder />
             {children}
           </div>

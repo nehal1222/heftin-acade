@@ -1,6 +1,6 @@
 
 import { useEffect, useMemo, useState, type FormEvent } from 'react'
-import { Search, Lock } from 'lucide-react'
+import { Search, Lock, Unlock } from 'lucide-react'
 import { Alert } from '@/components/ui/Alert'
 import { ScopePicker, type ScopeMode } from '@/components/roles/ScopePicker'
 import { Button } from '@/components/ui/Button'
@@ -44,6 +44,8 @@ export function RoleModal({
   readOnlyScopes = false,
 }: RoleModalProps) {
   const { access, rightsSet } = useAuth()
+  const isSuperAdmin = Boolean(access.heftin_admin)
+  const effectiveReadOnlyScopes = isSuperAdmin ? false : readOnlyScopes
   const [name, setName] = useState('')
   const [displayName, setDisplayName] = useState('')
   const [description, setDescription] = useState('')
@@ -59,6 +61,8 @@ export function RoleModal({
   >({})
   const [selectedScopes, setSelectedScopes] = useState<RoleScope[]>([])
   const [scopeMode, setScopeMode] = useState<ScopeMode>('organization')
+  const [isLockedForOthers, setIsLockedForOthers] = useState(false)
+  const [lockedModules, setLockedModules] = useState<string[]>([])
   const [searchQuery, setSearchQuery] = useState('')
   const [error, setError] = useState<string | null>(null)
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({})
@@ -175,6 +179,10 @@ export function RoleModal({
       setScopeMode(
         role.scopes.length > 0 ? role.scopes[0].type : 'organization',
       )
+      setIsLockedForOthers(
+        role.is_locked ?? (role.is_system || role.name === 'org_admin'),
+      )
+      setLockedModules(role.locked_modules ?? [])
     } else {
       setName('')
       setDisplayName('')
@@ -184,6 +192,8 @@ export function RoleModal({
       setSelectedCustomModules({})
       setSelectedScopes([])
       setScopeMode('organization')
+      setIsLockedForOthers(false)
+      setLockedModules([])
     }
 
     return () => {
@@ -191,7 +201,21 @@ export function RoleModal({
     }
   }, [open, role, ceilingRights, orgId])
 
+  function isModuleLockedForViewer(moduleCode: string) {
+    return !isSuperAdmin && lockedModules.includes(moduleCode)
+  }
+
+  function handleToggleModuleLock(moduleCode: string) {
+    if (!isSuperAdmin) return
+    setLockedModules((previous) =>
+      previous.includes(moduleCode)
+        ? previous.filter((code) => code !== moduleCode)
+        : [...previous, moduleCode],
+    )
+  }
+
   function handleToggleModule(module: CeilingModule) {
+    if (isModuleLockedForViewer(module.code)) return
     const levels = getAudienceLevels(module)
     const parentCustom = customModulesByParent.get(module.code) ?? []
 
@@ -231,6 +255,7 @@ export function RoleModal({
   }
 
   function handleLevelChange(moduleCode: string, levelCode: string) {
+    if (isModuleLockedForViewer(moduleCode)) return
     setSelectedLevels((previous) => ({
       ...previous,
       [moduleCode]: levelCode,
@@ -247,6 +272,7 @@ export function RoleModal({
     module: CeilingModule,
     customModuleId: string,
   ) {
+    if (isModuleLockedForViewer(module.code)) return
     if (!customModuleId) {
       setSelectedCustomModules((previous) => {
         const updated = { ...previous }
@@ -323,23 +349,45 @@ export function RoleModal({
   }
 
   function handleSelectAll() {
-    const selections: Record<string, string> = {}
+    const nextLevels: Record<string, string> = {}
+    const nextCustom: Record<string, string> = {}
 
     availableModules.forEach((module) => {
-      const levels = getAudienceLevels(module)
+      if (isModuleLockedForViewer(module.code)) {
+        if (selectedLevels[module.code]) {
+          nextLevels[module.code] = selectedLevels[module.code]
+        }
+        if (selectedCustomModules[module.code]) {
+          nextCustom[module.code] = selectedCustomModules[module.code]
+        }
+        return
+      }
 
+      const levels = getAudienceLevels(module)
       if (levels.length > 0) {
-        selections[module.code] = levels[0].code
+        nextLevels[module.code] = levels[0].code
       }
     })
 
-    setSelectedLevels(selections)
-    setSelectedCustomModules({})
+    setSelectedLevels(nextLevels)
+    setSelectedCustomModules(nextCustom)
   }
 
   function handleClearAll() {
-    setSelectedLevels({})
-    setSelectedCustomModules({})
+    if (isSuperAdmin || lockedModules.length === 0) {
+      setSelectedLevels({})
+      setSelectedCustomModules({})
+      return
+    }
+
+    const preservedLevels: Record<string, string> = {}
+    const preservedCustom: Record<string, string> = {}
+    for (const code of lockedModules) {
+      if (selectedLevels[code]) preservedLevels[code] = selectedLevels[code]
+      if (selectedCustomModules[code]) preservedCustom[code] = selectedCustomModules[code]
+    }
+    setSelectedLevels(preservedLevels)
+    setSelectedCustomModules(preservedCustom)
   }
 
   function buildModulePayload(): RoleModule[] {
@@ -433,7 +481,7 @@ export function RoleModal({
 
     const modules = buildModulePayload()
 
-    if (!readOnlyScopes && scopeMode !== 'organization' && selectedScopes.length === 0) {
+    if (!effectiveReadOnlyScopes && scopeMode !== 'organization' && selectedScopes.length === 0) {
       setError(
         scopeMode === 'department'
           ? 'Select at least one department for this scope.'
@@ -443,11 +491,18 @@ export function RoleModal({
     }
 
     if (
-      !readOnlyScopes &&
+      !effectiveReadOnlyScopes &&
       scopeMode !== 'organization' &&
       selectedScopes.some((scope) => scope.type !== scopeMode)
     ) {
       setError('The selected scope does not match the chosen scope type.')
+      return
+    }
+
+    if (isEdit && isSuperAdmin && trimmedName && !ROLE_NAME_PATTERN.test(trimmedName)) {
+      setFieldErrors({
+        name: 'Use lowercase letters, numbers and underscores. The name must start with a letter.',
+      })
       return
     }
 
@@ -456,10 +511,13 @@ export function RoleModal({
     let completedStage: 'none' | 'details' | 'modules' | 'scopes' = 'none'
     try {
       if (isEdit && role) {
-        // Update only display_name and description.
         const updatedRole = await roleService.updateRole(role.id, {
+          ...(isSuperAdmin ? { name: trimmedName, audience } : {}),
           display_name: trimmedDisplayName,
           description: trimmedDescription,
+          ...(isSuperAdmin
+            ? { is_locked: isLockedForOthers, locked_modules: lockedModules }
+            : {}),
         }, orgId)
         completedStage = 'details'
 
@@ -470,14 +528,25 @@ export function RoleModal({
           orgId,
         )
         completedStage = 'modules'
-        const scopes = readOnlyScopes
+        const scopes = effectiveReadOnlyScopes
           ? selectedScopes
           : await roleService.updateRoleScopes(role.id, selectedScopes, orgId)
+
+        if (isSuperAdmin) {
+          const resolvedRoleName = trimmedName || role.name
+          await Promise.all([
+            roleService.setRoleLocked(role.id, isLockedForOthers, orgId, resolvedRoleName),
+            roleService.updateRoleLockedModules(role.id, lockedModules, orgId, resolvedRoleName),
+          ])
+        }
 
         onSaved({
           ...updatedRole,
           modules: moduleResponse.items,
           scopes,
+          ...(isSuperAdmin
+            ? { is_locked: isLockedForOthers, locked_modules: lockedModules }
+            : {}),
         })
       } else {
         const createdRole = await roleService.createRole({
@@ -487,7 +556,10 @@ export function RoleModal({
           audience,
           modules,
           // Empty scopes mean organization-wide access.
-          scopes: readOnlyScopes ? [] : selectedScopes,
+          scopes: effectiveReadOnlyScopes ? [] : selectedScopes,
+          ...(isSuperAdmin
+            ? { is_locked: isLockedForOthers, locked_modules: lockedModules }
+            : {}),
         }, orgId)
 
         onSaved(createdRole)
@@ -541,16 +613,52 @@ export function RoleModal({
           </Alert>
         )}
 
+        {isSuperAdmin && (
+          <div className="flex items-center justify-between gap-3 rounded-control border border-border bg-surface/70 px-3.5 py-2.5">
+            <div>
+              <p className="text-xs font-semibold text-foreground-strong">
+                Lock role for other roles
+              </p>
+              <p className="mt-0.5 text-[11px] text-muted">
+                Prevent non-Super Admin roles from editing or deactivating this role. Super Admin always keeps full access.
+              </p>
+            </div>
+            <Button
+              type="button"
+              variant={isLockedForOthers ? 'outline' : 'ghost'}
+              size="sm"
+              onClick={() => setIsLockedForOthers((prev) => !prev)}
+              className={`h-8 shrink-0 px-3 text-xs font-semibold ${
+                isLockedForOthers
+                  ? 'border-amber-300 bg-amber-50 text-amber-800 hover:bg-amber-100'
+                  : 'border border-border text-foreground hover:bg-surface'
+              }`}
+            >
+              {isLockedForOthers ? (
+                <>
+                  <Lock size={12} className="mr-1.5" />
+                  Locked for others
+                </>
+              ) : (
+                <>
+                  <Unlock size={12} className="mr-1.5" />
+                  Unlocked
+                </>
+              )}
+            </Button>
+          </div>
+        )}
+
         <div className="space-y-4">
           <div>
             <label
               htmlFor="role-name"
               className="block text-xs font-semibold text-foreground"
             >
-              Role Name {!isEdit && <span className="text-danger">*</span>}
+              Role Name {(!isEdit || isSuperAdmin) && <span className="text-danger">*</span>}
             </label>
 
-            {isEdit ? (
+            {isEdit && !isSuperAdmin ? (
               <div className="mt-1 flex items-center gap-2 rounded-control border border-border bg-surface px-3 py-2 text-sm text-muted">
                 <Lock size={13} />
                 {role?.name}
@@ -617,7 +725,7 @@ export function RoleModal({
               Audience
             </label>
 
-            {isEdit ? (
+            {isEdit && !isSuperAdmin ? (
               <div className="mt-1 flex items-center gap-2 rounded-control border border-border bg-surface px-3 py-2 text-sm text-muted">
                 <Lock size={13} />
                 {audience}
@@ -747,6 +855,8 @@ export function RoleModal({
                     selectedIndex >= 0 || Boolean(selectedCustomId)
                   const hasLevels = audienceLevels.length > 0
                   const canSelect = hasLevels || parentCustomModules.length > 0
+                  const isFeatureLockedForOthers = lockedModules.includes(module.code)
+                  const isFeatureLockedForViewer = isModuleLockedForViewer(module.code)
 
                   const unlockedLevelRights =
                     selectedIndex >= 0
@@ -767,12 +877,12 @@ export function RoleModal({
                         isSelected
                           ? 'border-primary bg-primary-soft/20'
                           : 'border-border/70 bg-surface/50'
-                      }`}
+                      } ${isFeatureLockedForViewer ? 'opacity-80' : ''}`}
                     >
                       <div className="flex items-start gap-3">
                         <Checkbox
                           checked={isSelected}
-                          disabled={!canSelect}
+                          disabled={!canSelect || isFeatureLockedForViewer}
                           onChange={() => handleToggleModule(module)}
                           className="mt-1 shrink-0"
                         />
@@ -789,11 +899,47 @@ export function RoleModal({
                               </p>
                             </div>
 
-                            {!canSelect && (
-                              <span className="text-[11px] text-muted">
-                                No {audience} levels available
-                              </span>
-                            )}
+                            <div className="flex items-center gap-2">
+                              {!canSelect && (
+                                <span className="text-[11px] text-muted">
+                                  No {audience} levels available
+                                </span>
+                              )}
+
+                              {isSuperAdmin ? (
+                                <button
+                                  type="button"
+                                  onClick={() => handleToggleModuleLock(module.code)}
+                                  title={
+                                    isFeatureLockedForOthers
+                                      ? 'Unlock this feature for other roles'
+                                      : 'Lock this feature so non-Super Admin roles cannot modify it'
+                                  }
+                                  className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-medium transition-colors ${
+                                    isFeatureLockedForOthers
+                                      ? 'border-amber-300 bg-amber-50 text-amber-800 hover:bg-amber-100'
+                                      : 'border-border bg-surface text-muted hover:border-primary/40 hover:text-foreground'
+                                  }`}
+                                >
+                                  {isFeatureLockedForOthers ? (
+                                    <>
+                                      <Lock size={10} />
+                                      Locked for others
+                                    </>
+                                  ) : (
+                                    <>
+                                      <Unlock size={10} />
+                                      Lock for others
+                                    </>
+                                  )}
+                                </button>
+                              ) : isFeatureLockedForViewer ? (
+                                <span className="inline-flex items-center gap-1 rounded-full border border-amber-200 bg-amber-50 px-2 py-0.5 text-[11px] font-semibold text-amber-800">
+                                  <Lock size={10} />
+                                  Locked by Super Admin
+                                </span>
+                              ) : null}
+                            </div>
                           </div>
 
                           {module.description && (
@@ -815,13 +961,14 @@ export function RoleModal({
                                   <select
                                     id={`custom-${module.code}`}
                                     value={selectedCustomId}
+                                    disabled={isFeatureLockedForViewer}
                                     onChange={(event) =>
                                       handleCustomModuleChange(
                                         module,
                                         event.target.value,
                                       )
                                     }
-                                    className="h-8 w-full rounded-control border border-border bg-surface px-2.5 text-xs text-foreground"
+                                    className="h-8 w-full rounded-control border border-border bg-surface px-2.5 text-xs text-foreground disabled:cursor-not-allowed disabled:opacity-60"
                                   >
                                     {hasLevels && (
                                       <option value="">
@@ -860,6 +1007,7 @@ export function RoleModal({
                                     max={audienceLevels.length - 1}
                                     step={1}
                                     value={selectedIndex}
+                                    disabled={isFeatureLockedForViewer}
                                     onChange={(event) => {
                                       const level =
                                         audienceLevels[
@@ -873,7 +1021,7 @@ export function RoleModal({
                                         )
                                       }
                                     }}
-                                    className="h-2 w-full cursor-pointer accent-primary"
+                                    className="h-2 w-full cursor-pointer accent-primary disabled:cursor-not-allowed disabled:opacity-60"
                                     aria-label={`${module.display_name} access level`}
                                     aria-valuetext={
                                       audienceLevels[selectedIndex].display_name
@@ -923,7 +1071,7 @@ export function RoleModal({
           )}
         </div>
 
-        {readOnlyScopes ? (
+        {effectiveReadOnlyScopes ? (
           <section className="space-y-2 rounded-control border border-border bg-surface p-3">
             <h3 className="text-sm font-semibold text-foreground-strong">Scopes</h3>
             <p className="text-xs text-muted">

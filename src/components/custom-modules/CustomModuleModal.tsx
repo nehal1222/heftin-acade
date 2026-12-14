@@ -36,7 +36,8 @@ export function CustomModuleModal({
   const { rightsSet, access } = useAuth()
 
   const isEdit = Boolean(customModule)
-  const isOrgAdmin = access.org_admin
+  const isSuperAdmin = Boolean(access.heftin_admin)
+  const isOrgAdmin = access.org_admin || isSuperAdmin
 
   const [modules, setModules] = useState<ModuleOut[]>([])
   const [moduleCode, setModuleCode] = useState('')
@@ -332,17 +333,17 @@ export function CustomModuleModal({
             <Input
               id="custom-module-name"
               value={name}
-              disabled={isEdit}
+              disabled={isEdit && !isSuperAdmin}
               onChange={(event) => setName(event.target.value)}
               placeholder="e.g. invigilation"
-              required={!isEdit}
+              required={!isEdit || isSuperAdmin}
             />
 
             {fieldErrors.name && (
               <p className="mt-1 text-xs text-danger">{fieldErrors.name}</p>
             )}
 
-            {isEdit && (
+            {isEdit && !isSuperAdmin && (
               <p className="mt-1 text-xs text-muted">
                 The original module name cannot be changed.
               </p>
@@ -400,7 +401,7 @@ export function CustomModuleModal({
           <Select
             id="custom-module-parent"
             value={moduleCode}
-            disabled={isEdit || loadingModules || modules.length === 0}
+            disabled={(isEdit && !isSuperAdmin) || loadingModules || modules.length === 0}
             onChange={(event) => handleModuleChange(event.target.value)}
             required
           >
@@ -431,7 +432,7 @@ export function CustomModuleModal({
           <Select
             id="custom-module-audience"
             value={audience}
-            disabled={isEdit}
+            disabled={isEdit && !isSuperAdmin}
             onChange={(event) => {
               setAudience(event.target.value as CustomModuleAudience)
               setSelectedRights([])

@@ -99,19 +99,33 @@ function AdminOnlyRoute({ children }: { children: React.ReactNode }) {
 function StaffOrAdminRoute({ children }: { children: React.ReactNode }) {
   const { access, hasRight } = useAuth()
   const allowed =
-    !access.student &&
-    (access.heftin_admin || access.org_admin || hasRight(RIGHTS.TESTS_PUBLISH))
-  return <ProtectedRoute allowed={allowed}>{children}</ProtectedRoute>
+    access.heftin_admin ||
+    (!access.student &&
+      (hasRight(RIGHTS.TESTS_PUBLISH) || hasRight(RIGHTS.MATERIAL_EDIT)))
+  return (
+    <ProtectedRoute
+      allowed={allowed}
+      anyOfRights={[RIGHTS.TESTS_PUBLISH, RIGHTS.MATERIAL_EDIT]}
+    >
+      {children}
+    </ProtectedRoute>
+  )
 }
 
 function ExamsAccessRoute({ children }: { children: React.ReactNode }) {
   const { access, hasRight } = useAuth()
   const allowed =
     access.heftin_admin ||
-    access.org_admin ||
     hasRight(RIGHTS.TESTS_VIEW) ||
     hasRight(RIGHTS.TESTS_PUBLISH)
-  return <ProtectedRoute allowed={allowed}>{children}</ProtectedRoute>
+  return (
+    <ProtectedRoute
+      allowed={allowed}
+      anyOfRights={[RIGHTS.TESTS_VIEW, RIGHTS.TESTS_PUBLISH]}
+    >
+      {children}
+    </ProtectedRoute>
+  )
 }
 
 export function AppRouter() {

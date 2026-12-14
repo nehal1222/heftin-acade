@@ -18,6 +18,7 @@ export interface AuthContextValue {
   access: AuthAccess
   rightGroups: AuthRightGroup[]
   rightsSet: Set<RightCode>
+  lockedModules: readonly string[]
   isAuthenticated: boolean
   isLoading: boolean
   isLoadingSession: boolean

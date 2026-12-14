@@ -576,6 +576,8 @@ const DEFAULT_ROLES: Role[] = [
     audience: 'staff',
     is_system: true,
     is_active: true,
+    is_locked: true,
+    locked_modules: [],
     modules: [
       { module: 'users', level: 'manage', custom_module_id: null },
       { module: 'roles', level: 'manage', custom_module_id: null },
@@ -598,6 +600,8 @@ const DEFAULT_ROLES: Role[] = [
     audience: 'staff',
     is_system: false,
     is_active: true,
+    is_locked: false,
+    locked_modules: [],
     modules: [
       { module: 'tests', level: 'publish', custom_module_id: null },
       { module: 'material', level: 'edit', custom_module_id: null },
@@ -617,6 +621,8 @@ const DEFAULT_ROLES: Role[] = [
     audience: 'staff',
     is_system: false,
     is_active: true,
+    is_locked: false,
+    locked_modules: [],
     modules: [
       { module: 'tests', level: 'schedule', custom_module_id: null },
       { module: 'batches', level: 'view', custom_module_id: null },
@@ -634,6 +640,8 @@ const DEFAULT_ROLES: Role[] = [
     audience: 'student',
     is_system: true,
     is_active: true,
+    is_locked: true,
+    locked_modules: [],
     modules: [
       { module: 'tests', level: 'view', custom_module_id: null },
       { module: 'material', level: 'view', custom_module_id: null },
@@ -1092,6 +1100,8 @@ export const devAcademyMock = {
       audience: payload.audience,
       is_system: false,
       is_active: true,
+      is_locked: payload.is_locked ?? false,
+      locked_modules: payload.locked_modules ?? [],
       modules: payload.modules ?? [],
       scopes: payload.scopes ?? [],
       user_count: 0,
@@ -1110,8 +1120,12 @@ export const devAcademyMock = {
       if (r.id !== id) return r
       updated = {
         ...r,
+        name: payload.name ?? r.name,
         display_name: payload.display_name,
         description: payload.description ?? null,
+        audience: payload.audience ?? r.audience,
+        is_locked: payload.is_locked ?? r.is_locked,
+        locked_modules: payload.locked_modules ?? r.locked_modules ?? [],
         updated_at: now,
       }
       return updated
@@ -1154,6 +1168,30 @@ export const devAcademyMock = {
       'roles',
       roles.map((r) => (r.id === id ? { ...r, is_active: isActive, updated_at: now } : r)),
     )
+  },
+
+  setRoleLocked(id: string, isLocked: boolean): Role {
+    const roles = readStore<Role[]>('roles', DEFAULT_ROLES)
+    const now = new Date().toISOString()
+    let updated: Role | undefined
+    const next = roles.map((r) => {
+      if (r.id !== id) return r
+      updated = { ...r, is_locked: isLocked, updated_at: now }
+      return updated
+    })
+    writeStore('roles', next)
+    return updated ?? next[0]
+  },
+
+  updateRoleLockedModules(id: string, lockedModules: string[]): string[] {
+    const unique = Array.from(new Set(lockedModules))
+    const roles = readStore<Role[]>('roles', DEFAULT_ROLES)
+    const now = new Date().toISOString()
+    writeStore(
+      'roles',
+      roles.map((r) => (r.id === id ? { ...r, locked_modules: unique, updated_at: now } : r)),
+    )
+    return unique
   },
 
   // ---- Users ----

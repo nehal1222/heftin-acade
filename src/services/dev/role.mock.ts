@@ -53,3 +53,11 @@ export async function activateRole(id: string): Promise<void> {
 export async function deactivateRole(id: string): Promise<void> {
   devAcademyMock.setRoleActive(id, false)
 }
+
+export async function setRoleLocked(id: string, isLocked: boolean): Promise<Role> {
+  return devAcademyMock.setRoleLocked(id, isLocked)
+}
+
+export async function updateRoleLockedModules(id: string, lockedModules: string[]): Promise<string[]> {
+  return devAcademyMock.updateRoleLockedModules(id, lockedModules)
+}

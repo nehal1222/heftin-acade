@@ -68,6 +68,8 @@ export type Role = {
   audience: RoleAudience
   is_system: boolean
   is_active: boolean
+  is_locked?: boolean
+  locked_modules?: string[]
   modules: RoleModule[]
   scopes: RoleScope[]
   user_count: number
@@ -128,11 +130,17 @@ export type CreateRolePayload = {
   audience: RoleAudience
   modules: RoleModule[]
   scopes: RoleScope[]
+  is_locked?: boolean
+  locked_modules?: string[]
 }
 
 export type UpdateRolePayload = {
+  name?: string
   display_name: string
   description?: string | null
+  audience?: RoleAudience
+  is_locked?: boolean
+  locked_modules?: string[]
 }
 
 export type RoleTemplate = {

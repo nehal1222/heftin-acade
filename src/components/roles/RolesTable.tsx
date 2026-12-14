@@ -1,5 +1,5 @@
 
-import { Eye, Lock, Pencil, Shield, Users, Power, PowerOff } from 'lucide-react'
+import { Eye, Lock, Unlock, Pencil, Shield, Users, Power, PowerOff } from 'lucide-react'
 import { Button } from '@/components/ui/Button'
 import {
   Table,
@@ -14,10 +14,13 @@ import type { CeilingModule, Role } from '@/types/roles'
 type RolesTableProps = {
   roles: Role[]
   ceilingRights: CeilingModule[]
+  isSuperAdmin?: boolean
   canEdit: boolean
   canToggleStatus: boolean
   canViewDetails: boolean
+  lockingRoleId?: string | null
   onEdit: (role: Role) => void
+  onToggleLock?: (role: Role) => void
   onToggleStatus: (role: Role) => void
   onViewDetails: (role: Role) => void
 }
@@ -37,10 +40,13 @@ function getAudienceBadge(audience: Role['audience']) {
 export function RolesTable({
   roles,
   ceilingRights,
+  isSuperAdmin = false,
   canEdit,
   canToggleStatus,
   canViewDetails,
+  lockingRoleId = null,
   onEdit,
+  onToggleLock,
   onToggleStatus,
   onViewDetails,
 }: RolesTableProps) {
@@ -84,6 +90,9 @@ export function RolesTable({
           {roles.map((role) => {
             const isSystemRole =
               role.is_system || role.name === 'org_admin'
+            const isLockedForOthers = role.is_locked ?? isSystemRole
+            const isLockedForViewer = isSuperAdmin ? false : isLockedForOthers
+            const lockedFeatureCount = role.locked_modules?.length ?? 0
 
             const assignedModules = role.modules?.length ?? 0
             const percentage =
@@ -104,15 +113,49 @@ export function RolesTable({
               >
                 <TableCell className="py-3.5">
                   <div>
-                    <div className="flex items-center gap-2 font-semibold text-sm text-foreground-strong">
+                    <div className="flex flex-wrap items-center gap-1.5 font-semibold text-sm text-foreground-strong">
                       <span>{role.display_name}</span>
 
-                      {isSystemRole && (
-                        <Lock
-                          size={12}
-                          className="shrink-0 text-muted"
-                          aria-label="System role"
-                        />
+                      {isSuperAdmin ? (
+                        <>
+                          {isLockedForOthers && (
+                            <span
+                              className="inline-flex items-center gap-1 rounded-full border border-amber-200 bg-amber-50 px-2 py-0.5 text-[10px] font-semibold text-amber-800"
+                              title="Locked for non-Super Admin roles"
+                            >
+                              <Lock size={10} />
+                              Locked for others
+                            </span>
+                          )}
+                          {lockedFeatureCount > 0 && (
+                            <span
+                              className="inline-flex items-center gap-1 rounded-full border border-border bg-surface px-2 py-0.5 text-[10px] font-medium text-muted"
+                              title={`${lockedFeatureCount} feature${lockedFeatureCount > 1 ? 's' : ''} locked for other roles`}
+                            >
+                              <Lock size={9} />
+                              {lockedFeatureCount} feature{lockedFeatureCount > 1 ? 's' : ''} locked
+                            </span>
+                          )}
+                        </>
+                      ) : (
+                        <>
+                          {isLockedForViewer && (
+                            <Lock
+                              size={12}
+                              className="shrink-0 text-muted"
+                              aria-label="Locked role"
+                            />
+                          )}
+                          {!isLockedForViewer && lockedFeatureCount > 0 && (
+                            <span
+                              className="inline-flex items-center gap-1 rounded-full border border-amber-200 bg-amber-50 px-2 py-0.5 text-[10px] font-medium text-amber-800"
+                              title={`${lockedFeatureCount} feature${lockedFeatureCount > 1 ? 's' : ''} locked by Super Admin`}
+                            >
+                              <Lock size={9} />
+                              {lockedFeatureCount} locked
+                            </span>
+                          )}
+                        </>
                       )}
                     </div>
 
@@ -215,10 +258,10 @@ export function RolesTable({
                         Details
                       </Button>
                     )}
-                    {isSystemRole ? (
+                    {isLockedForViewer ? (
                       <span
                         className="inline-flex items-center gap-1 rounded-control bg-surface px-2.5 py-1 text-xs font-medium text-muted"
-                        title="System roles cannot be modified"
+                        title="Locked by Super Admin"
                       >
                         <Lock size={11} />
                         Locked
@@ -234,6 +277,37 @@ export function RolesTable({
                           >
                             <Pencil size={12} className="mr-1 shrink-0" />
                             Edit
+                          </Button>
+                        )}
+
+                        {isSuperAdmin && onToggleLock && (
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            disabled={lockingRoleId === role.id}
+                            onClick={() => onToggleLock(role)}
+                            title={
+                              isLockedForOthers
+                                ? 'Unlock this role so other admins can edit it'
+                                : 'Lock this role for non-Super Admin roles'
+                            }
+                            className={`h-8 px-2.5 text-xs font-medium ${
+                              isLockedForOthers
+                                ? 'text-amber-700 hover:bg-amber-50 hover:text-amber-800'
+                                : 'text-muted hover:bg-surface hover:text-foreground'
+                            }`}
+                          >
+                            {isLockedForOthers ? (
+                              <>
+                                <Unlock size={12} className="mr-1 shrink-0" />
+                                Unlock
+                              </>
+                            ) : (
+                              <>
+                                <Lock size={12} className="mr-1 shrink-0" />
+                                Lock
+                              </>
+                            )}
                           </Button>
                         )}
 

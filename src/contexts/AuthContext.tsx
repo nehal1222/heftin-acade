@@ -5,6 +5,12 @@ import { normalizeAuthSessionData } from '@/lib/auth-envelope'
 import { registerSessionSyncHandler } from '@/lib/session-sync'
 import { shouldResync } from '@/lib/session-resync'
 import { registerPasswordChangeHandler } from '@/lib/password-change-sync'
+import { RIGHTS } from '@/lib/rights'
+import {
+  getLockedModulesForSession,
+  isRightLockedBySuperAdmin,
+  ROLE_LOCKS_CHANGED_EVENT,
+} from '@/lib/role-locks'
 import {
   clearAuthStorage,
   getAccessToken,
@@ -54,8 +60,19 @@ export function AuthProvider({ children }: AuthProviderProps) {
   const [sessionError, setSessionError] = useState<string | null>(null)
   const [sessionWarning, setSessionWarning] = useState<string | null>(null)
   const [passwordChangeRequired, setPasswordChangeRequired] = useState(false)
+  const [lockRevision, setLockRevision] = useState(0)
   const lastSync = useRef(0)
   const hasSession = Boolean(session)
+
+  useEffect(() => {
+    const bump = () => setLockRevision((n) => n + 1)
+    window.addEventListener(ROLE_LOCKS_CHANGED_EVENT, bump)
+    window.addEventListener('storage', bump)
+    return () => {
+      window.removeEventListener(ROLE_LOCKS_CHANGED_EVENT, bump)
+      window.removeEventListener('storage', bump)
+    }
+  }, [])
 
   const applySession = useCallback((rawSession: AuthSessionData) => {
     const normalized = normalizeAuthSessionData(rawSession)
@@ -215,19 +232,45 @@ export function AuthProvider({ children }: AuthProviderProps) {
 
   const clearSessionError = useCallback(() => setSessionError(null), [])
   const clearPasswordChangeRequired = useCallback(() => setPasswordChangeRequired(false), [])
-  const rightsSet = useMemo(() => collectRightCodes(session), [session])
+  const isSuperAdmin = Boolean(session?.access?.heftin_admin)
+
+  const lockedModules = useMemo(() => {
+    void lockRevision
+    return getLockedModulesForSession(session)
+  }, [session, lockRevision])
+
+  const rightsSet = useMemo(() => {
+    const raw = collectRightCodes(session)
+    if (isSuperAdmin) {
+      for (const rightCode of Object.values(RIGHTS)) {
+        raw.add(rightCode)
+      }
+      return raw
+    }
+    if (lockedModules.length === 0) return raw
+    const filtered = new Set<RightCode>()
+    for (const rightCode of raw) {
+      if (!isRightLockedBySuperAdmin(rightCode, lockedModules)) {
+        filtered.add(rightCode)
+      }
+    }
+    return filtered
+  }, [session, isSuperAdmin, lockedModules])
 
   const hasRight = useCallback(
-    (rightCode: RightCode) => rightsSet.has(rightCode),
-    [rightsSet],
+    (rightCode: RightCode) => isSuperAdmin || rightsSet.has(rightCode),
+    [isSuperAdmin, rightsSet],
   )
   const hasAnyRight = useCallback(
-    (rightCodes: RightCode[]) => rightCodes.some((right) => rightsSet.has(right)),
-    [rightsSet],
+    (rightCodes: RightCode[]) =>
+      rightCodes.length > 0 &&
+      (isSuperAdmin || rightCodes.some((right) => rightsSet.has(right))),
+    [isSuperAdmin, rightsSet],
   )
   const hasAllRights = useCallback(
-    (rightCodes: RightCode[]) => rightCodes.every((right) => rightsSet.has(right)),
-    [rightsSet],
+    (rightCodes: RightCode[]) =>
+      isSuperAdmin || rightCodes.every((right) => rightsSet.has(right)),
+    [isSuperAdmin, rightsSet],
   )
 
   const value = useMemo<AuthContextValue>(
@@ -239,6 +282,7 @@ export function AuthProvider({ children }: AuthProviderProps) {
       access: session?.access ?? DEFAULT_ACCESS,
       rightGroups: session?.rights ?? [],
       rightsSet,
+      lockedModules,
       isAuthenticated: Boolean(session?.user),
       isLoading,
       isLoadingSession: isLoading,
@@ -260,6 +304,7 @@ export function AuthProvider({ children }: AuthProviderProps) {
     [
       session,
       rightsSet,
+      lockedModules,
       isLoading,
       sessionError,
       sessionWarning,
