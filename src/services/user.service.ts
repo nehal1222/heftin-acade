@@ -165,4 +165,13 @@ export const userService = {
 
     await api.delete(`${userBasePath(orgId)}/${id}/role`)
   },
+
+  async deleteUser(id: string, orgId?: string): Promise<void> {
+    if (developmentAuthService.shouldUseLocalStore(getAccessToken())) {
+      const mock = await import('./dev/user.mock')
+      return mock.deleteUser(id)
+    }
+
+    await api.delete(`${userBasePath(orgId)}/${id}`)
+  },
 }

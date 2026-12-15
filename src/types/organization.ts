@@ -48,6 +48,12 @@ export type OrgCreate = {
   org_admin: OrgAdminIn
 }
 
+export type OrgUpdate = {
+  name: string
+  slug: string
+  org_type: OrgType
+}
+
 export type CreateOrgResponse = {
   organization: OrganizationOut
   org_admin?: OrgAdminOut

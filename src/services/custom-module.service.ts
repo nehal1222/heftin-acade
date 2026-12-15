@@ -161,4 +161,14 @@ export const customModuleService = {
     const { data } = await api.patch(`/custom-modules/${id}/deactivate`)
     return normalizeCustomModule(unwrap(data))
   },
+
+  async delete(id: string): Promise<void> {
+    if (developmentAuthService.shouldUseLocalStore(getAccessToken())) {
+      const { devAcademyMock } = await import('./dev/academy.mock')
+      devAcademyMock.deleteCustomModule(id)
+      return
+    }
+
+    await api.delete(`/custom-modules/${id}`)
+  },
 }

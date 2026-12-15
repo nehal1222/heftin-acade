@@ -1,5 +1,5 @@
 import type { HTMLAttributes, ReactNode } from 'react'
-import { AlertCircle, CheckCircle2, Info, TriangleAlert } from 'lucide-react'
+import { AlertCircle, CheckCircle2, Info, TriangleAlert, X } from 'lucide-react'
 import { cn } from '@/lib/utils'
 
 type AlertVariant = 'info' | 'success' | 'warning' | 'error'
@@ -7,6 +7,7 @@ type AlertVariant = 'info' | 'success' | 'warning' | 'error'
 type AlertProps = HTMLAttributes<HTMLDivElement> & {
   variant?: AlertVariant
   title?: string
+  onDismiss?: () => void
   children?: ReactNode
 }
 
@@ -27,6 +28,7 @@ const variantIcons: Record<AlertVariant, typeof Info> = {
 export function Alert({
   variant = 'info',
   title,
+  onDismiss,
   className,
   children,
   ...props
@@ -47,6 +49,16 @@ export function Alert({
         {title && <p className="font-semibold leading-snug">{title}</p>}
         {children && <div className="text-xs leading-relaxed opacity-95">{children}</div>}
       </div>
+      {onDismiss && (
+        <button
+          type="button"
+          onClick={onDismiss}
+          aria-label="Dismiss message"
+          className="ml-2 shrink-0 rounded p-0.5 opacity-75 transition-opacity hover:opacity-100"
+        >
+          <X size={14} />
+        </button>
+      )}
     </div>
   )
 }

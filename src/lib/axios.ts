@@ -143,9 +143,11 @@ function getRefreshedAccessToken() {
   }
 
   refreshRequest = api
-    .post<FlexibleRefreshResponse>('/auth/refresh', {
-      refresh_token: refreshToken,
-    })
+    .post<FlexibleRefreshResponse>(
+      '/auth/refresh',
+      { refresh_token: refreshToken },
+      { skipAuth: true },
+    )
     .then(async ({ data }) => {
       const payload = data.data ?? data
       const accessToken = payload.access_token ?? payload.accessToken
@@ -286,7 +288,7 @@ export function getErrorMessage(
       return getMessage(body.message) ?? getMessage(body.detail) ?? fallback
     }
     if (error.code === 'ERR_NETWORK' || !error.response) {
-      return fallback
+      return 'Unable to reach the server. Check your internet connection or API URL.'
     }
     if (error.response?.status === 401 && urlPath(error) === '/auth/login') {
       return 'Invalid email or password. Please check your details and try again.'

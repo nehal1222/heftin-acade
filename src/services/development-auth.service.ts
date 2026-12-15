@@ -27,6 +27,14 @@ type DevelopmentAccount = {
 
 const INDIVIDUAL_STORAGE_KEY = 'heftin_individual_accounts_v1'
 const PROFILE_OVERRIDES_KEY = 'heftin_profile_overrides_v1'
+const PASSWORD_OVERRIDES_KEY = 'heftin_password_overrides_v1'
+const RESET_TOKENS_KEY = 'heftin_reset_tokens_v1'
+
+type StoredResetToken = {
+  token: string
+  email: string
+  expires_at: number
+}
 
 export const DEMO_ROLE_PRESETS: Array<{
   key: DemoRoleKey
@@ -127,6 +135,73 @@ function writeProfileOverrides(overrides: Record<string, Partial<AuthUser>>) {
   }
 }
 
+function readPasswordOverrides(): Record<string, string> {
+  if (typeof localStorage === 'undefined') return {}
+  try {
+    const raw = localStorage.getItem(PASSWORD_OVERRIDES_KEY)
+    if (!raw) return {}
+    const parsed = JSON.parse(raw)
+    return parsed && typeof parsed === 'object' ? (parsed as Record<string, string>) : {}
+  } catch {
+    return {}
+  }
+}
+
+function savePasswordOverride(identifier: string, password: string) {
+  if (typeof localStorage === 'undefined' || !identifier.trim()) return
+  try {
+    const overrides = readPasswordOverrides()
+    overrides[identifier.trim().toLowerCase()] = password
+    localStorage.setItem(PASSWORD_OVERRIDES_KEY, JSON.stringify(overrides))
+  } catch {
+    // Ignore storage quota errors in restricted browsers.
+  }
+}
+
+function readResetTokens(): StoredResetToken[] {
+  if (typeof localStorage === 'undefined') return []
+  try {
+    const raw = localStorage.getItem(RESET_TOKENS_KEY)
+    if (!raw) return []
+    const parsed = JSON.parse(raw)
+    return Array.isArray(parsed) ? (parsed as StoredResetToken[]) : []
+  } catch {
+    return []
+  }
+}
+
+function writeResetTokens(tokens: StoredResetToken[]) {
+  if (typeof localStorage === 'undefined') return
+  try {
+    localStorage.setItem(RESET_TOKENS_KEY, JSON.stringify(tokens))
+  } catch {
+    // Ignore storage quota errors in restricted browsers.
+  }
+}
+
+function normalizePhoneDigits(value: string | null | undefined): string {
+  if (!value) return ''
+  const digits = value.replace(/\D/g, '')
+  if (digits.length > 10 && digits.startsWith('91')) {
+    return digits.slice(-10)
+  }
+  return digits
+}
+
+function matchesLoginIdentifier(
+  candidateEmail: string,
+  candidateMobile: string | null | undefined,
+  rawInput: string,
+): boolean {
+  const normalized = rawInput.trim().toLocaleLowerCase()
+  if (!normalized) return false
+  if (candidateEmail.trim().toLocaleLowerCase() === normalized) return true
+
+  const inputDigits = normalizePhoneDigits(rawInput)
+  const candidateDigits = normalizePhoneDigits(candidateMobile)
+  return Boolean(inputDigits && inputDigits.length >= 7 && candidateDigits === inputDigits)
+}
+
 function generateSixDigitOtp(): string {
   return String(Math.floor(100000 + Math.random() * 900000))
 }
@@ -199,6 +274,7 @@ function buildSeededAccounts(): DevelopmentAccount[] {
           'users.create',
           'users.edit',
           'users.deactivate',
+          'users.delete',
           'users.reset_password',
           'roles.view',
           'roles.create',
@@ -206,19 +282,24 @@ function buildSeededAccounts(): DevelopmentAccount[] {
           'roles.modules.edit',
           'roles.assign',
           'roles.deactivate',
+          'roles.delete',
           'departments.view',
           'departments.create',
           'departments.edit',
           'departments.deactivate',
+          'departments.delete',
           'batches.view',
           'batches.create',
           'batches.edit',
           'batches.deactivate',
+          'batches.delete',
           'custom_modules.view',
           'custom_modules.create',
           'custom_modules.edit',
+          'custom_modules.delete',
           'custom_modules.approve_additions',
           'attendance.view',
+          'attendance.mark',
           'material.view',
           'material.edit',
           'tests.view',
@@ -257,7 +338,7 @@ function buildSeededAccounts(): DevelopmentAccount[] {
           student: true,
           user: true,
         },
-        rights: ['material.view', 'tests.view'],
+        rights: ['material.view', 'tests.view', 'attendance.view_self'],
         organization,
         profile: {
           target_exam: 'UPSC CSE',
@@ -303,6 +384,8 @@ function buildSeededAccounts(): DevelopmentAccount[] {
           'tests.view',
           'tests.schedule',
           'tests.publish',
+          'attendance.view',
+          'attendance.mark',
           'batches.view',
           'departments.view',
         ],
@@ -347,6 +430,7 @@ function buildSeededAccounts(): DevelopmentAccount[] {
           'users.create',
           'users.edit',
           'users.deactivate',
+          'users.delete',
           'users.reset_password',
           'roles.view',
           'roles.create',
@@ -354,24 +438,30 @@ function buildSeededAccounts(): DevelopmentAccount[] {
           'roles.modules.edit',
           'roles.assign',
           'roles.deactivate',
+          'roles.delete',
           'departments.view',
           'departments.create',
           'departments.edit',
           'departments.deactivate',
+          'departments.delete',
           'batches.view',
           'batches.create',
           'batches.edit',
           'batches.deactivate',
+          'batches.delete',
           'custom_modules.view',
           'custom_modules.create',
           'custom_modules.edit',
+          'custom_modules.delete',
           'custom_modules.approve_additions',
           'attendance.view',
+          'attendance.mark',
           'material.view',
           'material.edit',
           'tests.view',
           'tests.schedule',
           'tests.publish',
+          'audit_logs.view',
         ],
         organization: null,
       },
@@ -422,16 +512,210 @@ function buildSeededAccounts(): DevelopmentAccount[] {
 
 let cachedSeeded: DevelopmentAccount[] | null = null
 
+function enforceTenantCeilingAndRoleRights(user: AuthUser): AuthUser {
+  if (typeof localStorage === 'undefined') return user
+  if (user.access?.heftin_admin || !user.organization?.id) return user
+
+  let effectiveRights = [...user.rights]
+
+  // 1. Sync with saved role overrides in local store if role was edited
+  try {
+    const rolesRaw = localStorage.getItem('heftin_local_backend_v1_roles')
+    const catalogRaw =
+      localStorage.getItem('heftin_editable_catalog_v1') ||
+      localStorage.getItem('heftin_local_backend_v1_catalog_modules')
+    if (rolesRaw && user.role?.id) {
+      const roles = JSON.parse(rolesRaw) as Array<{
+        id: string
+        audience: string
+        modules: Array<{ module: string; level: string | null; custom_module_id: string | null }>
+      }>
+      const savedRole = roles.find((r) => r.id === user.role?.id)
+      if (savedRole && catalogRaw) {
+        const catalog = JSON.parse(catalogRaw) as Array<{
+          code: string
+          levels: Array<{ code: string; rank: number; audience: string; adds: Array<{ code: string }> }>
+        }>
+        const derived = new Set<string>()
+        for (const rm of savedRole.modules) {
+          const mod = catalog.find((m) => m.code === rm.module)
+          if (!mod) continue
+          const matchedLevel = mod.levels.find(
+            (l) => l.code === rm.level && l.audience === savedRole.audience,
+          )
+          if (!matchedLevel) continue
+          for (const lvl of mod.levels) {
+            if (lvl.audience === savedRole.audience && lvl.rank <= matchedLevel.rank) {
+              for (const add of lvl.adds) {
+                derived.add(add.code)
+              }
+            }
+          }
+        }
+        if (derived.size > 0) {
+          effectiveRights = Array.from(derived)
+        }
+      }
+    }
+  } catch {
+    // Keep seeded rights if local role store is unavailable
+  }
+
+  // 2. Enforce organization ceiling (prevents out-of-ceiling rights for admin@example.com & tenant users)
+  try {
+    const ceilingsRaw = localStorage.getItem('heftin_local_backend_v1_ceilings')
+    if (ceilingsRaw) {
+      const ceilings = JSON.parse(ceilingsRaw) as Record<string, { modules?: string[] }>
+      const orgCeiling = ceilings[user.organization.id]
+      if (orgCeiling && Array.isArray(orgCeiling.modules)) {
+        const allowedModules = new Set(orgCeiling.modules)
+        effectiveRights = effectiveRights.filter((right) => {
+          const dotIdx = right.indexOf('.')
+          if (dotIdx <= 0) return true
+          const modPrefix = right.slice(0, dotIdx)
+          if (modPrefix === 'platform') return false
+          return allowedModules.has(modPrefix)
+        })
+      }
+    }
+  } catch {
+    // Keep current rights if ceiling store is unavailable
+  }
+
+  // Strictly block platform.* rights on non-Super-Admin accounts
+  effectiveRights = effectiveRights.filter((right) => !right.startsWith('platform.'))
+
+  return {
+    ...user,
+    rights: effectiveRights,
+  }
+}
+
+function buildDirectoryAccounts(existingEmails: Set<string>): DevelopmentAccount[] {
+  if (typeof localStorage === 'undefined') return []
+  try {
+    const rawUsers = localStorage.getItem('heftin_local_backend_v1_users')
+    if (!rawUsers) return []
+    const users = JSON.parse(rawUsers) as Array<{
+      id: string
+      email: string
+      display_name: string
+      mobile?: string | null
+      employee_id?: string | null
+      status?: string
+      must_change_password?: boolean
+      password_change_due_at?: string | null
+      role?: { id: string; name: string; display_name: string } | null
+    }>
+    if (!Array.isArray(users)) return []
+
+    const organization = {
+      id: 'heftin-academy-test-org',
+      name: 'Heftin Academy Test Organization',
+      display_name: 'Heftin Academy Test Organization',
+    }
+    const defaultPassword = import.meta.env.VITE_TEST_USER_PASSWORD || 'welcome@123'
+    const passwordOverrides = readPasswordOverrides()
+    const accounts: DevelopmentAccount[] = []
+
+    for (const u of users) {
+      const email = (u.email || '').trim().toLowerCase()
+      if (!email || existingEmails.has(email)) continue
+      existingEmails.add(email)
+
+      const roleName = u.role?.name?.toLowerCase() || 'student'
+      const isOrgAdmin = roleName === 'org_admin'
+      const isStudent = roleName === 'student' || roleName === 'individual'
+      const key: DemoRoleKey = isOrgAdmin ? 'org_admin' : isStudent ? 'student' : 'faculty'
+      const fallbackRights = isOrgAdmin
+        ? [
+            'users.view', 'users.create', 'users.edit', 'users.deactivate', 'users.delete', 'users.reset_password',
+            'roles.view', 'roles.create', 'roles.edit', 'roles.modules.edit', 'roles.assign', 'roles.deactivate', 'roles.delete',
+            'departments.view', 'departments.create', 'departments.edit', 'departments.deactivate', 'departments.delete',
+            'batches.view', 'batches.create', 'batches.edit', 'batches.deactivate', 'batches.delete',
+            'custom_modules.view', 'custom_modules.create', 'custom_modules.edit', 'custom_modules.delete', 'custom_modules.approve_additions',
+            'attendance.view', 'attendance.mark', 'material.view', 'material.edit',
+            'tests.view', 'tests.schedule', 'tests.publish', 'module_requests.create', 'audit_logs.view',
+          ]
+        : isStudent
+          ? ['material.view', 'tests.view', 'attendance.view_self']
+          : ['material.view', 'material.edit', 'tests.view', 'tests.schedule', 'tests.publish', 'attendance.view', 'attendance.mark', 'batches.view', 'departments.view']
+
+      accounts.push({
+        key,
+        login: email,
+        password: passwordOverrides[email] ?? passwordOverrides[u.id.toLowerCase()] ?? defaultPassword,
+        verified: true,
+        user: {
+          id: u.id,
+          email,
+          mobile: u.mobile ?? null,
+          full_name: u.display_name || email,
+          status: u.status || 'active',
+          employee_id: u.employee_id ?? null,
+          must_change_password: Boolean(u.must_change_password),
+          password_change_due_at: u.password_change_due_at ?? null,
+          role: u.role ?? null,
+          scopes: [],
+          subjects: [],
+          access: {
+            heftin_admin: false,
+            org_admin: isOrgAdmin,
+            student: isStudent,
+            user: true,
+          },
+          rights: fallbackRights,
+          organization,
+        },
+      })
+    }
+
+    return accounts
+  } catch {
+    return []
+  }
+}
+
 function applyOverrides(account: DevelopmentAccount): DevelopmentAccount {
   const overrides = readProfileOverrides()[account.user.id]
-  if (!overrides) return account
+  const passwordOverrides = readPasswordOverrides()
+  const persistedPassword =
+    passwordOverrides[account.login.trim().toLowerCase()] ??
+    passwordOverrides[account.user.id.toLowerCase()]
+
+  // Sync status from local directory if an admin deactivated/activated this user
+  let syncedStatus = account.user.status
+  if (typeof localStorage !== 'undefined' && !account.user.access?.heftin_admin) {
+    try {
+      const rawUsers = localStorage.getItem('heftin_local_backend_v1_users')
+      if (rawUsers) {
+        const users = JSON.parse(rawUsers) as Array<{ email?: string; status?: string }>
+        const match = users.find(
+          (u) => u.email?.trim().toLowerCase() === account.login.trim().toLowerCase(),
+        )
+        if (match?.status) syncedStatus = match.status
+      }
+    } catch {
+      // Ignore directory read errors
+    }
+  }
+
+  const mergedUser: AuthUser = overrides
+    ? {
+        ...account.user,
+        ...overrides,
+        status: syncedStatus,
+        profile: overrides.profile ?? account.user.profile,
+      }
+    : {
+        ...account.user,
+        status: syncedStatus,
+      }
+
   return {
     ...account,
-    user: {
-      ...account.user,
-      ...overrides,
-      profile: overrides.profile ?? account.user.profile,
-    },
+    password: persistedPassword ?? account.password,
+    user: enforceTenantCeilingAndRoleRights(mergedUser),
   }
 }
 
@@ -441,7 +725,12 @@ function getAccounts(): DevelopmentAccount[] {
     cachedSeeded = buildSeededAccounts()
   }
   const individuals = readStoredIndividuals()
-  return [...cachedSeeded, ...individuals].map(applyOverrides)
+  const seenEmails = new Set<string>([
+    ...cachedSeeded.map((a) => a.login.trim().toLowerCase()),
+    ...individuals.map((a) => a.login.trim().toLowerCase()),
+  ])
+  const directoryAccounts = buildDirectoryAccounts(seenEmails)
+  return [...cachedSeeded, ...individuals, ...directoryAccounts].map(applyOverrides)
 }
 
 function findAccountByToken(token: string | null | undefined, prefix: string) {
@@ -495,12 +784,15 @@ export const developmentAuthService = {
     const accounts = getAccounts()
     const exactMatch = accounts.find(
       (candidate) =>
-        candidate.login.toLocaleLowerCase() === normalizedLogin &&
+        matchesLoginIdentifier(candidate.login, candidate.user.mobile, payload.login) &&
         candidate.password === payload.password,
     )
     if (exactMatch) {
       if (exactMatch.verified === false) {
         throw new Error('Please verify your email address before signing in.')
+      }
+      if (exactMatch.user.status === 'inactive') {
+        throw new Error('This account has been deactivated. Contact your administrator.')
       }
       return createLoginPayload(exactMatch)
     }
@@ -544,6 +836,8 @@ export const developmentAuthService = {
     if (payload.current_password && account.password !== payload.current_password) {
       throw new Error('Current password is incorrect.')
     }
+    savePasswordOverride(account.login, payload.new_password)
+    savePasswordOverride(account.user.id, payload.new_password)
     if (cachedSeeded) {
       const seeded = cachedSeeded.find((item) => item.user.id === account.user.id)
       if (seeded) {
@@ -570,6 +864,41 @@ export const developmentAuthService = {
       writeStoredIndividuals(stored)
     }
     return true
+  },
+
+  requestPasswordReset(email: string): { message: string; preview_reset_url: string } {
+    const normalizedEmail = email.trim().toLowerCase()
+    const token = `local-reset-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`
+    const validTokens = readResetTokens().filter((item) => item.expires_at > Date.now())
+    writeResetTokens([
+      { token, email: normalizedEmail, expires_at: Date.now() + 30 * 60 * 1000 },
+      ...validTokens,
+    ])
+    return {
+      message: 'If an account exists for this email, a reset link is on its way.',
+      preview_reset_url: `/reset-password?token=${encodeURIComponent(token)}`,
+    }
+  },
+
+  resetPasswordWithToken(token: string, newPassword: string): { message: string } {
+    const tokens = readResetTokens()
+    const match = tokens.find((item) => item.token === token && item.expires_at > Date.now())
+    if (!match) {
+      throw new Error('This reset link is invalid or has expired. Please request a new link.')
+    }
+    savePasswordOverride(match.email, newPassword)
+    const account = getAccounts().find(
+      (acc) => acc.login.trim().toLowerCase() === match.email,
+    )
+    if (account) {
+      savePasswordOverride(account.user.id, newPassword)
+    }
+    writeResetTokens(tokens.filter((item) => item.token !== token))
+    return { message: 'Password updated successfully.' }
+  },
+
+  setAccountPassword(identifier: string, password: string) {
+    savePasswordOverride(identifier, password)
   },
 
   registerIndividual(payload: IndividualRegisterRequest): IndividualRegisterResponse {

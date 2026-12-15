@@ -11,7 +11,7 @@ import { useAuth } from '@/contexts/useAuth'
 import { ROUTES } from '@/lib/constants'
 
 export function SessionErrorPage() {
-  const { logout, retrySession } = useAuth()
+  const { logout, retrySession, sessionError } = useAuth()
   const navigate = useNavigate()
   const [retrying, setRetrying] = useState(false)
 
@@ -19,8 +19,10 @@ export function SessionErrorPage() {
     setRetrying(true)
 
     try {
-      await retrySession()
-      navigate(ROUTES.DASHBOARD, { replace: true })
+      const restoredUser = await retrySession()
+      if (restoredUser) {
+        navigate(ROUTES.DASHBOARD, { replace: true })
+      }
     } finally {
       setRetrying(false)
     }
@@ -84,8 +86,8 @@ export function SessionErrorPage() {
               </div>
 
               <div className="mt-4 rounded-control border border-border bg-surface p-3.5 text-body-sm text-foreground-strong">
-                Session verification failed: Authentication token has expired
-                or is invalid (401 Unauthorized).
+                {sessionError ||
+                  'Session verification failed: Authentication token has expired or is invalid (401 Unauthorized).'}
               </div>
 
               <div className="mt-6 flex flex-col gap-2.5">

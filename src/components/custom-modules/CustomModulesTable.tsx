@@ -5,6 +5,7 @@ import {
   Lock,
   Pencil,
   Power,
+  Trash2,
   Users,
 } from 'lucide-react'
 
@@ -26,8 +27,10 @@ type CustomModulesTableProps = {
   catalogModules: ModuleOut[]
   canEdit: boolean
   canApprove: boolean
+  canDelete?: boolean
   onEdit: (module: CustomModule) => void
   onToggleStatus: (module: CustomModule) => void
+  onDelete?: (module: CustomModule) => void
   onReview: (module: CustomModule) => void
 }
 
@@ -36,8 +39,10 @@ export function CustomModulesTable({
   catalogModules,
   canEdit,
   canApprove,
+  canDelete = false,
   onEdit,
   onToggleStatus,
+  onDelete,
   onReview,
 }: CustomModulesTableProps) {
   const moduleNames = new Map(
@@ -225,9 +230,22 @@ export function CustomModulesTable({
                         </Button>
                       </>
                     )}
+
+                    {canDelete && onDelete && (
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        onClick={() => onDelete(module)}
+                        title="Delete custom module"
+                        aria-label={`Delete ${module.display_name || module.name}`}
+                        className="h-8 px-2 text-danger hover:bg-danger/10 hover:text-danger"
+                      >
+                        <Trash2 size={13} />
+                      </Button>
+                    )}
                   </div>
 
-                  {!canEdit && !canApprove && (
+                  {!canEdit && !canApprove && !canDelete && (
                     <span className="text-xs text-muted">View only</span>
                   )}
                 </TableCell>

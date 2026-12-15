@@ -91,4 +91,14 @@ export const batchService = {
     const { data } = await api.patch<unknown>(`/batches/${id}/deactivate`)
     return unwrapApiData<Batch>(data)
   },
+
+  async deleteBatch(id: string): Promise<void> {
+    if (developmentAuthService.shouldUseLocalStore(getAccessToken())) {
+      const { devAcademyMock } = await import('./dev/academy.mock')
+      devAcademyMock.deleteBatch(id)
+      return
+    }
+
+    await api.delete(`/batches/${id}`)
+  },
 }

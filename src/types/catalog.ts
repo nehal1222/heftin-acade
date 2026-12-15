@@ -11,6 +11,8 @@ export type LevelOut = {
   adds: RightBrief[]
 }
 
+export type ModuleAudiencePolicy = 'staff_only' | 'student_only' | 'both'
+
 export type ModuleOut = {
   code: string
   kind: string
@@ -19,6 +21,7 @@ export type ModuleOut = {
   subject_bound: boolean
   sort_order: number
   is_active: boolean
+  audience_policy?: ModuleAudiencePolicy
   levels: LevelOut[]
 }
 

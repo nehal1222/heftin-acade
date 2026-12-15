@@ -2,9 +2,12 @@ import type { ModuleOut } from '@/types/catalog'
 
 export type BankQuestionType = 'prelims_mcq' | 'mains_descriptive'
 export type BankDifficulty = 'easy' | 'medium' | 'hard'
+export type AttendanceStatus = 'present' | 'absent' | 'late'
 
 export interface BankQuestion {
   id: string
+  orgId: string
+  orgName: string
   type: BankQuestionType
   subject: string
   topic: string
@@ -30,14 +33,85 @@ export interface ModuleRequestItem {
   createdAt: string
 }
 
+export interface ModuleRequestExample {
+  id: string
+  title: string
+  moduleCode: string
+  moduleName: string
+  reason: string
+}
+
+export const MODULE_REQUEST_EXAMPLES: readonly ModuleRequestExample[] = [
+  {
+    id: 'ex-biology',
+    title: 'Add Biology for NEET 2027 Cohort',
+    moduleCode: 'biology',
+    moduleName: 'Biology',
+    reason:
+      'Launching a 240-student NEET Medical batch next month and need the Biology subject question bank and revision notes unlocked.',
+  },
+  {
+    id: 'ex-attendance',
+    title: 'Enable Attendance Tracking for Hybrid Batches',
+    moduleCode: 'attendance',
+    moduleName: 'Attendance',
+    reason:
+      'Faculty need daily batch attendance marking and automated student profile attendance summaries for parent/mentor reviews.',
+  },
+  {
+    id: 'ex-custom-modules',
+    title: 'Unlock Custom Modules for External Evaluators',
+    moduleCode: 'custom_modules',
+    moduleName: 'Custom Modules',
+    reason:
+      'We onboarded 8 part-time Mains evaluators who should grade answer scripts without access to exam publishing or user management.',
+  },
+  {
+    id: 'ex-audit-logs',
+    title: 'Enable Audit Logs for Compliance Review',
+    moduleCode: 'audit_logs',
+    moduleName: 'Audit Logs',
+    reason:
+      'Internal academic audit requires tracking role modifications, exam publishing events, and user directory updates.',
+  },
+]
+
 export interface ActivityEntry {
   id: string
   actor: string
+  actorId?: string
+  actorEmail?: string
+  orgId?: string
   role: string
   action: string
   target: string
-  category: 'access' | 'exams' | 'organization' | 'system'
+  category: 'access' | 'exams' | 'organization' | 'system' | 'attendance'
   timestamp: string
+}
+
+export interface AttendanceRecord {
+  id: string
+  orgId: string
+  batchId: string
+  batchName: string
+  studentId: string
+  studentEmail: string
+  studentName: string
+  date: string
+  sessionLabel: string
+  status: AttendanceStatus
+  markedBy: string
+  note?: string
+  updatedAt: string
+}
+
+export interface StudentAttendanceSummary {
+  totalSessions: number
+  present: number
+  late: number
+  absent: number
+  attendanceRate: number
+  records: AttendanceRecord[]
 }
 
 export interface WorkspaceSettings {
@@ -75,9 +149,11 @@ export interface AcademyQuotaRecord {
 }
 
 const KEYS = {
-  QUESTIONS: 'heftin_question_bank_v1',
+  QUESTIONS: 'heftin_question_bank_v2',
+  LEGACY_QUESTIONS: 'heftin_question_bank_v1',
   REQUESTS: 'heftin_module_requests_v1',
   ACTIVITY: 'heftin_activity_log_v1',
+  ATTENDANCE: 'heftin_attendance_records_v1',
   SETTINGS: 'heftin_workspace_settings_v1',
   PLATFORM_ADMINS: 'heftin_platform_admins_v1',
   QUOTAS: 'heftin_academy_quotas_v1',
@@ -104,6 +180,8 @@ function write(key: string, value: unknown) {
 const DEFAULT_QUESTIONS: BankQuestion[] = [
   {
     id: 'qb-101',
+    orgId: 'heftin-academy-test-org',
+    orgName: 'Heftin Academy Test Organization',
     type: 'prelims_mcq',
     subject: 'Indian Polity',
     topic: 'Constitutional Bodies',
@@ -117,6 +195,8 @@ const DEFAULT_QUESTIONS: BankQuestion[] = [
   },
   {
     id: 'qb-102',
+    orgId: 'heftin-academy-test-org',
+    orgName: 'Heftin Academy Test Organization',
     type: 'prelims_mcq',
     subject: 'Indian Economy',
     topic: 'Monetary Policy',
@@ -130,6 +210,8 @@ const DEFAULT_QUESTIONS: BankQuestion[] = [
   },
   {
     id: 'qb-103',
+    orgId: 'org-vajra-ias',
+    orgName: 'Vajra IAS Academy',
     type: 'mains_descriptive',
     subject: 'Governance & Ethics',
     topic: 'Civil Service Values',
@@ -141,39 +223,84 @@ const DEFAULT_QUESTIONS: BankQuestion[] = [
     marks: 15,
     updatedAt: 'Yesterday',
   },
+  {
+    id: 'qb-104',
+    orgId: 'org-sankalp-sci',
+    orgName: 'Sankalp JEE & NEET Institute',
+    type: 'prelims_mcq',
+    subject: 'Physics',
+    topic: 'Electromagnetism',
+    difficulty: 'medium',
+    prompt: 'In an LCR series circuit at resonance, the phase difference between applied voltage and current is:',
+    options: ['90 degrees', '45 degrees', '0 degrees', '180 degrees'],
+    correctIndex: 2,
+    modelAnswer: 'At resonance XL = XC, so impedance is purely resistive and voltage and current are in phase (0 degrees).',
+    marks: 4,
+    updatedAt: '2 days ago',
+  },
+  {
+    id: 'qb-105',
+    orgId: 'org-nalanda-prep',
+    orgName: 'Nalanda Civil Services Center',
+    type: 'mains_descriptive',
+    subject: 'Modern Indian History',
+    topic: 'Constitutional Reforms',
+    difficulty: 'medium',
+    prompt: 'Examine the structural limitations of the Government of India Act, 1935 in fostering provincial autonomy. (150 words)',
+    options: [],
+    correctIndex: 0,
+    modelAnswer: 'Highlight governor discretionary powers, reserved subjects, communal electorates, and non-implementation of the All-India Federation.',
+    marks: 10,
+    updatedAt: '3 days ago',
+  },
 ]
 
 const DEFAULT_REQUESTS: ModuleRequestItem[] = [
   {
     id: 'mr-201',
-    orgId: 'org-apex-civil',
-    orgName: 'Apex Civil Services Institute',
-    moduleCode: 'csat',
-    moduleName: 'CSAT & Aptitude',
-    requestedBy: 'admin@apex.edu',
-    reason: 'Expanding Prelims 2026 batch to include Paper II CSAT timed drills.',
+    orgId: 'org-vajra-ias',
+    orgName: 'Vajra IAS Academy',
+    moduleCode: 'biology',
+    moduleName: 'Biology',
+    requestedBy: 'admin@vajraias.edu',
+    reason: 'Expanding Science & Tech Prelims 2026 batch to include Biology & Ecology timed drills.',
     status: 'pending',
     reviewNote: '',
     createdAt: 'Today, 10:15 AM',
   },
   {
     id: 'mr-202',
-    orgId: 'org-delhi-public',
-    orgName: 'Delhi Public Academy',
+    orgId: 'org-sankalp-sci',
+    orgName: 'Sankalp JEE & NEET Institute',
     moduleCode: 'custom_modules',
     moduleName: 'Custom Modules',
-    requestedBy: 'principal@dpa.edu',
+    requestedBy: 'principal@sankalp.edu',
     reason: 'Need invigilator-only subset for weekend mock test supervision.',
     status: 'pending',
     reviewNote: '',
     createdAt: 'Yesterday',
+  },
+  {
+    id: 'mr-203',
+    orgId: 'heftin-academy-test-org',
+    orgName: 'Heftin Academy Test Organization',
+    moduleCode: 'attendance',
+    moduleName: 'Attendance',
+    requestedBy: 'admin@heftin.edu',
+    reason: 'Enabled cohort attendance registers and student profile attendance sync.',
+    status: 'approved',
+    reviewNote: 'Approved and unlocked in org ceiling v3.',
+    createdAt: '3 days ago',
   },
 ]
 
 const DEFAULT_ACTIVITY: ActivityEntry[] = [
   {
     id: 'act-1',
-    actor: 'Super Admin Demo',
+    actor: 'Heftin Super Admin',
+    actorId: 'dev-super-admin',
+    actorEmail: 'superadmin@heftin.edu',
+    orgId: 'heftin-academy-test-org',
     role: 'Super Admin',
     action: 'Updated module ceiling (v3)',
     target: 'Heftin Academy Test Organization',
@@ -182,21 +309,167 @@ const DEFAULT_ACTIVITY: ActivityEntry[] = [
   },
   {
     id: 'act-2',
-    actor: 'Admin Demo',
+    actor: 'Ananya Deshmukh',
+    actorId: 'dev-org-admin',
+    actorEmail: 'admin@heftin.edu',
+    orgId: 'heftin-academy-test-org',
     role: 'Organization Admin',
     action: 'Assigned role Faculty Evaluator',
-    target: 'Dr. Meera Kapoor',
+    target: 'Dr. Raghavendra Kulkarni',
     category: 'access',
     timestamp: 'Today, 09:45 AM',
   },
   {
     id: 'act-3',
-    actor: 'Dr. Meera Kapoor',
+    actor: 'Dr. Raghavendra Kulkarni',
+    actorId: 'dev-faculty',
+    actorEmail: 'faculty@heftin.edu',
+    orgId: 'heftin-academy-test-org',
     role: 'Faculty Evaluator',
     action: 'Published Prelims Mock 04',
-    target: 'UPSC Prelims 2026 — Batch A',
+    target: 'Prelims & Mains 2026 — Batch A',
     category: 'exams',
     timestamp: 'Yesterday, 05:10 PM',
+  },
+  {
+    id: 'act-4',
+    actor: 'Dr. Raghavendra Kulkarni',
+    actorId: 'dev-faculty',
+    actorEmail: 'faculty@heftin.edu',
+    orgId: 'heftin-academy-test-org',
+    role: 'Faculty Evaluator',
+    action: 'Recorded batch attendance',
+    target: 'Prelims & Mains 2026 — Batch A (Polity Seminar)',
+    category: 'attendance',
+    timestamp: 'Yesterday, 11:05 AM',
+  },
+  {
+    id: 'act-5',
+    actor: 'Arjun Kumar',
+    actorId: 'dev-student',
+    actorEmail: 'student@heftin.edu',
+    orgId: 'heftin-academy-test-org',
+    role: 'Student',
+    action: 'Submitted Prelims Mock 04 attempt',
+    target: 'GS Paper I — Constitutional Bodies',
+    category: 'exams',
+    timestamp: '2 days ago, 04:30 PM',
+  },
+  {
+    id: 'act-6',
+    actor: 'Meera Nair',
+    actorId: 'dev-individual',
+    actorEmail: 'individual@heftin.edu',
+    orgId: 'heftin-academy-test-org',
+    role: 'Individual Learner',
+    action: 'Updated target exam preparation profile',
+    target: 'UPSC CSE 2027',
+    category: 'system',
+    timestamp: '2 days ago, 01:15 PM',
+  },
+]
+
+const DEFAULT_ATTENDANCE: AttendanceRecord[] = [
+  {
+    id: 'att-101',
+    orgId: 'heftin-academy-test-org',
+    batchId: 'batch-2026-a',
+    batchName: 'Prelims & Mains 2026 — Batch A',
+    studentId: 'usr-105',
+    studentEmail: 'student@heftin.edu',
+    studentName: 'Arjun Kumar',
+    date: '2026-04-08',
+    sessionLabel: 'Indian Polity — Constitutional Bodies',
+    status: 'present',
+    markedBy: 'Dr. Raghavendra Kulkarni',
+    note: 'Participated in case-law drill',
+    updatedAt: '2026-04-08T10:05:00Z',
+  },
+  {
+    id: 'att-102',
+    orgId: 'heftin-academy-test-org',
+    batchId: 'batch-2026-a',
+    batchName: 'Prelims & Mains 2026 — Batch A',
+    studentId: 'usr-105',
+    studentEmail: 'student@heftin.edu',
+    studentName: 'Arjun Kumar',
+    date: '2026-04-06',
+    sessionLabel: 'Indian Economy — Monetary Policy & RBI Tools',
+    status: 'present',
+    markedBy: 'Dr. Raghavendra Kulkarni',
+    updatedAt: '2026-04-06T10:02:00Z',
+  },
+  {
+    id: 'att-103',
+    orgId: 'heftin-academy-test-org',
+    batchId: 'batch-2026-a',
+    batchName: 'Prelims & Mains 2026 — Batch A',
+    studentId: 'usr-105',
+    studentEmail: 'student@heftin.edu',
+    studentName: 'Arjun Kumar',
+    date: '2026-04-04',
+    sessionLabel: 'Mains Answer Writing Workshop — GS II',
+    status: 'late',
+    markedBy: 'Prof. Meera Iyer',
+    note: 'Joined 10 minutes after start',
+    updatedAt: '2026-04-04T09:15:00Z',
+  },
+  {
+    id: 'att-104',
+    orgId: 'heftin-academy-test-org',
+    batchId: 'batch-2026-a',
+    batchName: 'Prelims & Mains 2026 — Batch A',
+    studentId: 'usr-105',
+    studentEmail: 'student@heftin.edu',
+    studentName: 'Arjun Kumar',
+    date: '2026-04-02',
+    sessionLabel: 'Prelims Test 03 Debrief',
+    status: 'absent',
+    markedBy: 'Dr. Raghavendra Kulkarni',
+    note: 'Medical leave',
+    updatedAt: '2026-04-02T11:00:00Z',
+  },
+  {
+    id: 'att-105',
+    orgId: 'heftin-academy-test-org',
+    batchId: 'batch-2026-a',
+    batchName: 'Prelims & Mains 2026 — Batch A',
+    studentId: 'usr-105',
+    studentEmail: 'student@heftin.edu',
+    studentName: 'Arjun Kumar',
+    date: '2026-03-31',
+    sessionLabel: 'Ethics Case Studies — Public Integrity',
+    status: 'present',
+    markedBy: 'Prof. Meera Iyer',
+    updatedAt: '2026-03-31T10:00:00Z',
+  },
+  {
+    id: 'att-106',
+    orgId: 'heftin-academy-test-org',
+    batchId: 'batch-2026-a',
+    batchName: 'Prelims & Mains 2026 — Batch A',
+    studentId: 'usr-106',
+    studentEmail: 'priya.sharma@heftin.edu',
+    studentName: 'Priya Sharma',
+    date: '2026-04-08',
+    sessionLabel: 'Indian Polity — Constitutional Bodies',
+    status: 'present',
+    markedBy: 'Dr. Raghavendra Kulkarni',
+    updatedAt: '2026-04-08T10:05:00Z',
+  },
+  {
+    id: 'att-107',
+    orgId: 'heftin-academy-test-org',
+    batchId: 'batch-2026-a',
+    batchName: 'Prelims & Mains 2026 — Batch A',
+    studentId: 'usr-106',
+    studentEmail: 'priya.sharma@heftin.edu',
+    studentName: 'Priya Sharma',
+    date: '2026-04-06',
+    sessionLabel: 'Indian Economy — Monetary Policy & RBI Tools',
+    status: 'present',
+    markedBy: 'Dr. Raghavendra Kulkarni',
+    updatedAt: '2026-04-06T10:02:00Z',
   },
 ]
 
@@ -213,8 +486,8 @@ const DEFAULT_SETTINGS: WorkspaceSettings = {
 const DEFAULT_PLATFORM_ADMINS: PlatformAdminRecord[] = [
   {
     id: 'pa-1',
-    fullName: 'Super Admin Demo',
-    email: 'superadmin@example.com',
+    fullName: 'Heftin Super Admin',
+    email: 'superadmin@heftin.edu',
     designation: 'Head of Platform Operations',
     scope: 'Full Platform',
     isActive: true,
@@ -255,8 +528,8 @@ const DEFAULT_QUOTAS: AcademyQuotaRecord[] = [
     maxCustomModules: 15,
   },
   {
-    orgId: 'org-apex-civil',
-    orgName: 'Apex Civil Services Institute',
+    orgId: 'org-vajra-ias',
+    orgName: 'Vajra IAS Academy',
     maxStudents: 1000,
     usedStudents: 710,
     maxFaculty: 25,
@@ -268,8 +541,8 @@ const DEFAULT_QUOTAS: AcademyQuotaRecord[] = [
     maxCustomModules: 10,
   },
   {
-    orgId: 'org-delhi-public',
-    orgName: 'Delhi Public Academy',
+    orgId: 'org-sankalp-sci',
+    orgName: 'Sankalp JEE & NEET Institute',
     maxStudents: 500,
     usedStudents: 195,
     maxFaculty: 15,
@@ -282,14 +555,41 @@ const DEFAULT_QUOTAS: AcademyQuotaRecord[] = [
   },
 ]
 
+function normalizeQuestion(q: Partial<BankQuestion>): BankQuestion {
+  return {
+    id: q.id ?? `qb-${Date.now()}`,
+    orgId: q.orgId || 'heftin-academy-test-org',
+    orgName: q.orgName || 'Heftin Academy Test Organization',
+    type: q.type ?? 'prelims_mcq',
+    subject: q.subject ?? 'General Studies',
+    topic: q.topic ?? 'General',
+    difficulty: q.difficulty ?? 'medium',
+    prompt: q.prompt ?? '',
+    options: Array.isArray(q.options) ? q.options : [],
+    correctIndex: typeof q.correctIndex === 'number' ? q.correctIndex : 0,
+    modelAnswer: q.modelAnswer ?? '',
+    marks: typeof q.marks === 'number' ? q.marks : 2,
+    updatedAt: q.updatedAt ?? 'Today',
+  }
+}
+
 export const academyWorkspaceService = {
-  listQuestions(): BankQuestion[] {
-    return read<BankQuestion[]>(KEYS.QUESTIONS, DEFAULT_QUESTIONS)
+  listQuestions(orgId?: string): BankQuestion[] {
+    const storedV2 = read<BankQuestion[] | null>(KEYS.QUESTIONS, null)
+    const rawList =
+      storedV2 ??
+      read<Partial<BankQuestion>[]>(KEYS.LEGACY_QUESTIONS, DEFAULT_QUESTIONS).map(normalizeQuestion)
+    const normalized = rawList.map(normalizeQuestion)
+    if (!orgId || orgId === 'all') return normalized
+    return normalized.filter((q) => q.orgId === orgId)
   },
   saveQuestion(question: BankQuestion): BankQuestion[] {
     const list = academyWorkspaceService.listQuestions()
-    const exists = list.some((q) => q.id === question.id)
-    const next = exists ? list.map((q) => (q.id === question.id ? question : q)) : [question, ...list]
+    const normalized = normalizeQuestion(question)
+    const exists = list.some((q) => q.id === normalized.id)
+    const next = exists
+      ? list.map((q) => (q.id === normalized.id ? normalized : q))
+      : [normalized, ...list]
     write(KEYS.QUESTIONS, next)
     return next
   },
@@ -318,19 +618,149 @@ export const academyWorkspaceService = {
     write(KEYS.REQUESTS, next)
     return next
   },
+  deleteModuleRequest(id: string): ModuleRequestItem[] {
+    const next = academyWorkspaceService.listModuleRequests().filter((item) => item.id !== id)
+    write(KEYS.REQUESTS, next)
+    return next
+  },
 
   listActivity(): ActivityEntry[] {
     return read<ActivityEntry[]>(KEYS.ACTIVITY, DEFAULT_ACTIVITY)
   },
+  listActivityForUser(params: {
+    userId?: string | null
+    email?: string | null
+    fullName?: string | null
+  }): ActivityEntry[] {
+    const all = academyWorkspaceService.listActivity()
+    const emailNorm = params.email?.trim().toLowerCase()
+    const nameNorm = params.fullName?.trim().toLowerCase()
+    return all.filter((entry) => {
+      if (params.userId && entry.actorId && entry.actorId === params.userId) return true
+      if (emailNorm && entry.actorEmail && entry.actorEmail.toLowerCase() === emailNorm) return true
+      if (nameNorm && entry.actor.toLowerCase() === nameNorm) return true
+      if (nameNorm && entry.target.toLowerCase().includes(nameNorm)) return true
+      if (emailNorm && entry.target.toLowerCase().includes(emailNorm)) return true
+      return false
+    })
+  },
   logActivity(entry: Omit<ActivityEntry, 'id' | 'timestamp'>): ActivityEntry[] {
     const created: ActivityEntry = {
       ...entry,
-      id: `act-${Date.now()}`,
+      id: `act-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
       timestamp: new Date().toLocaleString(),
     }
-    const next = [created, ...academyWorkspaceService.listActivity()].slice(0, 100)
+    const next = [created, ...academyWorkspaceService.listActivity()].slice(0, 200)
     write(KEYS.ACTIVITY, next)
     return next
+  },
+
+  // ---- Attendance ----
+  listAttendance(filters?: {
+    batchId?: string
+    studentId?: string
+    studentEmail?: string
+    date?: string
+  }): AttendanceRecord[] {
+    let records = read<AttendanceRecord[]>(KEYS.ATTENDANCE, DEFAULT_ATTENDANCE)
+    if (filters?.batchId) {
+      records = records.filter((r) => r.batchId === filters.batchId)
+    }
+    if (filters?.studentId || filters?.studentEmail) {
+      const emailNorm = filters.studentEmail?.trim().toLowerCase()
+      records = records.filter(
+        (r) =>
+          (filters.studentId && r.studentId === filters.studentId) ||
+          (emailNorm && r.studentEmail.toLowerCase() === emailNorm),
+      )
+    }
+    if (filters?.date) {
+      records = records.filter((r) => r.date === filters.date)
+    }
+    return [...records].sort((a, b) => b.date.localeCompare(a.date))
+  },
+
+  saveBatchAttendance(params: {
+    orgId: string
+    batchId: string
+    batchName: string
+    date: string
+    sessionLabel: string
+    markedBy: string
+    entries: Array<{
+      studentId: string
+      studentEmail: string
+      studentName: string
+      status: AttendanceStatus
+      note?: string
+    }>
+  }): AttendanceRecord[] {
+    const existing = read<AttendanceRecord[]>(KEYS.ATTENDANCE, DEFAULT_ATTENDANCE)
+    const now = new Date().toISOString()
+    const studentKeys = new Set(params.entries.map((e) => e.studentEmail.toLowerCase()))
+
+    // Replace existing rows for the same batch + date + student
+    const retained = existing.filter(
+      (r) =>
+        !(
+          r.batchId === params.batchId &&
+          r.date === params.date &&
+          studentKeys.has(r.studentEmail.toLowerCase())
+        ),
+    )
+
+    const added: AttendanceRecord[] = params.entries.map((entry, idx) => ({
+      id: `att-${Date.now()}-${idx}`,
+      orgId: params.orgId,
+      batchId: params.batchId,
+      batchName: params.batchName,
+      studentId: entry.studentId,
+      studentEmail: entry.studentEmail,
+      studentName: entry.studentName,
+      date: params.date,
+      sessionLabel: params.sessionLabel.trim() || 'Regular Cohort Session',
+      status: entry.status,
+      markedBy: params.markedBy,
+      note: entry.note?.trim() || undefined,
+      updatedAt: now,
+    }))
+
+    const next = [...added, ...retained]
+    write(KEYS.ATTENDANCE, next)
+    return next
+  },
+
+  deleteAttendanceRecord(id: string): AttendanceRecord[] {
+    const next = read<AttendanceRecord[]>(KEYS.ATTENDANCE, DEFAULT_ATTENDANCE).filter(
+      (r) => r.id !== id,
+    )
+    write(KEYS.ATTENDANCE, next)
+    return next
+  },
+
+  getStudentAttendanceSummary(params: {
+    studentId?: string | null
+    studentEmail?: string | null
+  }): StudentAttendanceSummary {
+    const records = academyWorkspaceService.listAttendance({
+      studentId: params.studentId ?? undefined,
+      studentEmail: params.studentEmail ?? undefined,
+    })
+    const present = records.filter((r) => r.status === 'present').length
+    const late = records.filter((r) => r.status === 'late').length
+    const absent = records.filter((r) => r.status === 'absent').length
+    const totalSessions = records.length
+    const attendanceRate =
+      totalSessions > 0 ? Math.round(((present + late * 0.5) / totalSessions) * 100) : 0
+
+    return {
+      totalSessions,
+      present,
+      late,
+      absent,
+      attendanceRate,
+      records,
+    }
   },
 
   getSettings(): WorkspaceSettings {
@@ -358,6 +788,11 @@ export const academyWorkspaceService = {
     write(KEYS.PLATFORM_ADMINS, next)
     return next
   },
+  deletePlatformAdmin(id: string): PlatformAdminRecord[] {
+    const next = academyWorkspaceService.listPlatformAdmins().filter((a) => a.id !== id)
+    write(KEYS.PLATFORM_ADMINS, next)
+    return next
+  },
 
   listQuotas(): AcademyQuotaRecord[] {
     return read<AcademyQuotaRecord[]>(KEYS.QUOTAS, DEFAULT_QUOTAS)
@@ -376,5 +811,36 @@ export const academyWorkspaceService = {
   saveCustomCatalog(modules: ModuleOut[]): ModuleOut[] {
     write(KEYS.CUSTOM_CATALOG, modules)
     return modules
+  },
+
+  resetAllSampleData(): void {
+    try {
+      const keysToRemove: string[] = []
+      for (let i = 0; i < localStorage.length; i++) {
+        const k = localStorage.key(i)
+        if (!k) continue
+        if (
+          k.startsWith('heftin_local_backend_v1_') ||
+          k.startsWith('heftin_question_bank_') ||
+          k.startsWith('heftin_module_requests_') ||
+          k.startsWith('heftin_activity_log_') ||
+          k.startsWith('heftin_attendance_records_') ||
+          k.startsWith('heftin_workspace_settings_') ||
+          k.startsWith('heftin_platform_admins_') ||
+          k.startsWith('heftin_academy_quotas_') ||
+          k.startsWith('heftin_editable_catalog_') ||
+          k.startsWith('heftin_role_locks_') ||
+          k.startsWith('heftin_prelims_') ||
+          k.startsWith('heftin_mains_')
+        ) {
+          keysToRemove.push(k)
+        }
+      }
+      for (const k of keysToRemove) {
+        localStorage.removeItem(k)
+      }
+    } catch {
+      // Ignore storage access errors
+    }
   },
 }

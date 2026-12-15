@@ -10,6 +10,7 @@ import { useAuth } from '@/contexts/useAuth'
 import { getErrorMessage, getFieldErrors } from '@/lib/axios'
 import {
   getAvailableCustomModuleRights,
+  sanitizeCustomModuleRights,
   validateCustomModuleRights,
 } from '@/lib/custom-module-utils'
 import { catalogService } from '@/services/catalog.service'
@@ -36,7 +37,8 @@ export function CustomModuleModal({
   const { rightsSet, access } = useAuth()
 
   const isEdit = Boolean(customModule)
-  const isOrgAdmin = access.org_admin
+  const isSuperAdmin = Boolean(access.heftin_admin)
+  const isOrgAdmin = access.org_admin || isSuperAdmin
 
   const [modules, setModules] = useState<ModuleOut[]>([])
   const [moduleCode, setModuleCode] = useState('')
@@ -164,7 +166,20 @@ export function CustomModuleModal({
         })
 
         if (!cancelled) {
-          setRights(result.filter((right) => right.module === moduleCode))
+          const moduleRights = result.filter((right) => right.module === moduleCode)
+          setRights(moduleRights)
+          setSelectedRights((prev) => {
+            if (prev.length === 0) return prev
+            const cleaned = sanitizeCustomModuleRights({
+              rights: moduleRights,
+              moduleCode,
+              selectedRights: prev,
+              audience,
+              isOrgAdmin,
+              rightsSet,
+            })
+            return cleaned
+          })
         }
       } catch (err) {
         if (!cancelled) {
@@ -180,7 +195,7 @@ export function CustomModuleModal({
     return () => {
       cancelled = true
     }
-  }, [open, moduleCode])
+  }, [open, moduleCode, audience, isOrgAdmin, rightsSet])
 
   function handleModuleChange(value: string) {
     setModuleCode(value)
@@ -266,6 +281,7 @@ export function CustomModuleModal({
 
       if (isEdit && customModule) {
         updatedDetails = await customModuleService.update(customModule.id, {
+          ...(isSuperAdmin && trimmedName ? { name: trimmedName } : {}),
           display_name: trimmedDisplayName,
           description: trimmedDescription || null,
         })
@@ -281,6 +297,7 @@ export function CustomModuleModal({
           name: trimmedName,
           display_name: trimmedDisplayName,
           description: trimmedDescription || null,
+          audience,
           rights: payloadRights,
         })
       }
@@ -332,17 +349,17 @@ export function CustomModuleModal({
             <Input
               id="custom-module-name"
               value={name}
-              disabled={isEdit}
+              disabled={isEdit && !isSuperAdmin}
               onChange={(event) => setName(event.target.value)}
               placeholder="e.g. invigilation"
-              required={!isEdit}
+              required={!isEdit || isSuperAdmin}
             />
 
             {fieldErrors.name && (
               <p className="mt-1 text-xs text-danger">{fieldErrors.name}</p>
             )}
 
-            {isEdit && (
+            {isEdit && !isSuperAdmin && (
               <p className="mt-1 text-xs text-muted">
                 The original module name cannot be changed.
               </p>
@@ -400,7 +417,7 @@ export function CustomModuleModal({
           <Select
             id="custom-module-parent"
             value={moduleCode}
-            disabled={isEdit || loadingModules || modules.length === 0}
+            disabled={(isEdit && !isSuperAdmin) || loadingModules || modules.length === 0}
             onChange={(event) => handleModuleChange(event.target.value)}
             required
           >
@@ -431,7 +448,7 @@ export function CustomModuleModal({
           <Select
             id="custom-module-audience"
             value={audience}
-            disabled={isEdit}
+            disabled={isEdit && !isSuperAdmin}
             onChange={(event) => {
               setAudience(event.target.value as CustomModuleAudience)
               setSelectedRights([])

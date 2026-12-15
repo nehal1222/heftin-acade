@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react'
-import { Plus, RefreshCw, Search } from 'lucide-react'
+import { Lightbulb, Plus, RefreshCw, Search, ShieldCheck, Trash2 } from 'lucide-react'
 import { AppLayout } from '@/layouts/AppLayout'
 import { Alert } from '@/components/ui/Alert'
 import { AsyncState } from '@/components/ui/AsyncState'
 import { Button } from '@/components/ui/Button'
 import { Card } from '@/components/ui/Card'
+import { ConfirmDialog } from '@/components/ui/ConfirmDialog'
 import { Dialog } from '@/components/ui/Dialog'
 import { FormField } from '@/components/ui/FormField'
 import { Input } from '@/components/ui/Input'
@@ -21,7 +22,13 @@ import { StatusPill, WorkspaceHeader } from '@/components/dashboard/DashboardPri
 import { useAuth } from '@/contexts/useAuth'
 import { getApiState, type ApiStateKind } from '@/lib/api-state'
 import { getErrorMessage } from '@/lib/axios'
-import { academyWorkspaceService, type ModuleRequestItem } from '@/services/academy-workspace.service'
+import { RIGHTS } from '@/lib/rights'
+import {
+  academyWorkspaceService,
+  MODULE_REQUEST_EXAMPLES,
+  type ModuleRequestExample,
+  type ModuleRequestItem,
+} from '@/services/academy-workspace.service'
 import { catalogService } from '@/services/catalog.service'
 import { moduleRequestService, type ModuleRequestStatus } from '@/services/module-request.service'
 import { roleService } from '@/services/role.service'
@@ -30,8 +37,12 @@ import type { ModuleOut } from '@/types/catalog'
 type StatusFilter = 'all' | ModuleRequestStatus
 
 export function ModuleRequestsPage() {
-  const { user, access } = useAuth()
+  const { user, access, hasRight } = useAuth()
   const isSuperAdmin = access.heftin_admin
+  const canSubmitRequest =
+    !isSuperAdmin &&
+    access.org_admin &&
+    (hasRight(RIGHTS.MODULE_REQUESTS_CREATE) || access.org_admin)
   const currentOrgId = user?.organization?.id ?? null
 
   const [requests, setRequests] = useState<ModuleRequestItem[]>([])
@@ -42,19 +53,22 @@ export function ModuleRequestsPage() {
   const [notice, setNotice] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
 
-  const [statusFilter, setStatusFilter] = useState<StatusFilter>('all')
+  const [statusFilter, setStatusFilter] = useState<StatusFilter>('pending')
   const [searchQuery, setSearchQuery] = useState('')
 
-  // New request modal (Org Admin)
+  // New request modal (Org Admin only)
   const [createOpen, setCreateOpen] = useState(false)
   const [selectedModuleCode, setSelectedModuleCode] = useState('')
   const [reason, setReason] = useState('')
   const [submittingRequest, setSubmittingRequest] = useState(false)
 
-  // Review modal (Super Admin)
+  // Review modal (Super Admin only)
   const [reviewing, setReviewing] = useState<ModuleRequestItem | null>(null)
   const [reviewNote, setReviewNote] = useState('')
   const [deciding, setDeciding] = useState(false)
+
+  // Delete confirmation
+  const [deletingRequest, setDeletingRequest] = useState<ModuleRequestItem | null>(null)
 
   const loadData = useCallback(async () => {
     setApiState('loading')
@@ -110,9 +124,15 @@ export function ModuleRequestsPage() {
     return modules.filter((m) => m.is_active)
   }, [modules, isSuperAdmin])
 
+  function applyExample(example: ModuleRequestExample) {
+    setSelectedModuleCode(example.moduleCode)
+    setReason(example.reason)
+    setCreateOpen(true)
+  }
+
   async function handleSubmitRequest(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    if (!selectedModuleCode || !reason.trim()) return
+    if (!canSubmitRequest || !selectedModuleCode || !reason.trim()) return
 
     setSubmittingRequest(true)
     setError(null)
@@ -129,6 +149,9 @@ export function ModuleRequestsPage() {
       setRequests((prev) => [created, ...prev])
       academyWorkspaceService.logActivity({
         actor: user?.full_name || 'Org Admin',
+        actorId: user?.id,
+        actorEmail: user?.email,
+        orgId: created.orgId,
         role: 'Organization Admin',
         action: `Requested module "${created.moduleName}"`,
         target: created.orgName,
@@ -137,7 +160,8 @@ export function ModuleRequestsPage() {
       setCreateOpen(false)
       setSelectedModuleCode('')
       setReason('')
-      setNotice(`Module request for "${created.moduleName}" submitted to Platform Admin.`)
+      setStatusFilter('pending')
+      setNotice(`Module request for "${created.moduleName}" submitted to Platform Admin for approval.`)
     } catch (err) {
       setError(getErrorMessage(err, 'Unable to submit module request.'))
     } finally {
@@ -146,7 +170,7 @@ export function ModuleRequestsPage() {
   }
 
   async function handleDecision(decision: 'approved' | 'rejected') {
-    if (!reviewing) return
+    if (!isSuperAdmin || !reviewing) return
     setDeciding(true)
     setError(null)
     try {
@@ -157,6 +181,9 @@ export function ModuleRequestsPage() {
       setRequests((prev) => prev.map((item) => (item.id === updated.id ? updated : item)))
       academyWorkspaceService.logActivity({
         actor: user?.full_name || 'Super Admin',
+        actorId: user?.id,
+        actorEmail: user?.email,
+        orgId: reviewing.orgId,
         role: 'Super Admin',
         action: `${decision === 'approved' ? 'Approved' : 'Rejected'} module "${reviewing.moduleName}"`,
         target: reviewing.orgName,
@@ -174,6 +201,24 @@ export function ModuleRequestsPage() {
     } finally {
       setDeciding(false)
     }
+  }
+
+  function handleConfirmDelete() {
+    if (!deletingRequest) return
+    academyWorkspaceService.deleteModuleRequest(deletingRequest.id)
+    setRequests((prev) => prev.filter((item) => item.id !== deletingRequest.id))
+    academyWorkspaceService.logActivity({
+      actor: user?.full_name || (isSuperAdmin ? 'Super Admin' : 'Org Admin'),
+      actorId: user?.id,
+      actorEmail: user?.email,
+      orgId: deletingRequest.orgId,
+      role: isSuperAdmin ? 'Super Admin' : 'Organization Admin',
+      action: isSuperAdmin ? 'Deleted module request' : 'Withdrew pending module request',
+      target: `${deletingRequest.moduleName} (${deletingRequest.orgName})`,
+      category: 'organization',
+    })
+    setNotice(`Removed request for "${deletingRequest.moduleName}".`)
+    setDeletingRequest(null)
   }
 
   const pendingCount = requests.filter((r) => r.status === 'pending').length
@@ -207,7 +252,7 @@ export function ModuleRequestsPage() {
                 <RefreshCw size={14} className={apiState === 'loading' ? 'animate-spin' : ''} />
                 Refresh
               </Button>
-              {!isSuperAdmin && (
+              {canSubmitRequest && (
                 <Button size="sm" onClick={() => setCreateOpen(true)}>
                   <Plus size={14} className="mr-1.5" />
                   Request Module
@@ -217,8 +262,61 @@ export function ModuleRequestsPage() {
           }
         />
 
-        {notice && <Alert variant="success">{notice}</Alert>}
-        {error && <Alert variant="error">{error}</Alert>}
+        {notice && (
+          <Alert variant="success" onDismiss={() => setNotice(null)}>
+            {notice}
+          </Alert>
+        )}
+        {error && (
+          <Alert variant="error" onDismiss={() => setError(null)}>
+            {error}
+          </Alert>
+        )}
+
+        {canSubmitRequest && (
+          <Card className="space-y-3 border-primary/20 bg-primary-soft/15">
+            <div className="flex flex-wrap items-start justify-between gap-2">
+              <div className="flex items-start gap-2.5">
+                <ShieldCheck size={16} className="mt-0.5 shrink-0 text-primary" />
+                <div>
+                  <p className="text-xs font-semibold text-foreground-strong">
+                    Organization Admin Request-Only Workflow
+                  </p>
+                  <p className="text-xs text-muted">
+                    Org Admins can submit ceiling expansion requests for Super Admin approval. Direct module activation or approval is restricted to Platform Super Admins.
+                  </p>
+                </div>
+              </div>
+            </div>
+
+            <div className="space-y-2 border-t border-border/70 pt-3">
+              <p className="flex items-center gap-1.5 text-xs font-semibold text-foreground-strong">
+                <Lightbulb size={13} className="text-primary" />
+                Quick request examples (click to prefill):
+              </p>
+              <div className="grid gap-2 md:grid-cols-2">
+                {MODULE_REQUEST_EXAMPLES.map((example) => (
+                  <button
+                    key={example.id}
+                    type="button"
+                    onClick={() => applyExample(example)}
+                    className="rounded-md border border-border bg-card p-2.5 text-left transition-colors hover:border-primary/50 hover:bg-surface"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-xs font-semibold text-foreground-strong">
+                        {example.title}
+                      </span>
+                      <span className="rounded bg-surface px-1.5 py-0.5 font-mono text-[10px] text-primary">
+                        {example.moduleCode}
+                      </span>
+                    </div>
+                    <p className="mt-1 line-clamp-2 text-[11px] text-muted">{example.reason}</p>
+                  </button>
+                ))}
+              </div>
+            </div>
+          </Card>
+        )}
 
         {apiState === 'forbidden' ? (
           <Card>
@@ -252,7 +350,7 @@ export function ModuleRequestsPage() {
               </div>
 
               <div className="flex flex-wrap items-center gap-1 rounded-control border border-border bg-surface p-1">
-                {(['all', 'pending', 'approved', 'rejected'] as const).map((status) => (
+                {(['pending', 'all', 'approved', 'rejected'] as const).map((status) => (
                   <button
                     key={status}
                     type="button"
@@ -264,6 +362,7 @@ export function ModuleRequestsPage() {
                     }`}
                   >
                     {status}
+                    {status === 'pending' && pendingCount > 0 ? ` (${pendingCount})` : ''}
                   </button>
                 ))}
               </div>
@@ -292,63 +391,79 @@ export function ModuleRequestsPage() {
                       <TableHead>Requested Module</TableHead>
                       <TableHead>Reason</TableHead>
                       <TableHead>Status</TableHead>
-                      {isSuperAdmin && <TableHead className="text-right">Action</TableHead>}
+                      <TableHead className="text-right">Action</TableHead>
                     </TableRow>
                   </TableHeader>
                   <TableBody>
-                    {filteredRequests.map((req) => (
-                      <TableRow key={req.id}>
-                        <TableCell>
-                          <p className="font-medium text-foreground-strong">{req.orgName}</p>
-                          <p className="text-xs text-muted">
-                            {req.requestedBy} · {req.createdAt}
-                          </p>
-                        </TableCell>
-                        <TableCell>
-                          <p className="text-sm font-medium text-foreground">{req.moduleName}</p>
-                          <p className="font-mono text-xs text-muted">{req.moduleCode}</p>
-                        </TableCell>
-                        <TableCell className="max-w-sm text-xs text-muted">
-                          <p>{req.reason}</p>
-                          {req.reviewNote && (
-                            <p className="mt-1 font-medium text-foreground">
-                              Note: {req.reviewNote}
+                    {filteredRequests.map((req) => {
+                      const canDeleteThis = isSuperAdmin || (canSubmitRequest && req.status === 'pending')
+                      return (
+                        <TableRow key={req.id}>
+                          <TableCell>
+                            <p className="font-medium text-foreground-strong">{req.orgName}</p>
+                            <p className="text-xs text-muted">
+                              {req.requestedBy} · {req.createdAt}
                             </p>
-                          )}
-                        </TableCell>
-                        <TableCell>
-                          <StatusPill
-                            tone={
-                              req.status === 'approved'
-                                ? 'active'
-                                : req.status === 'pending'
-                                  ? 'warning'
-                                  : 'neutral'
-                            }
-                          >
-                            {req.status}
-                          </StatusPill>
-                        </TableCell>
-                        {isSuperAdmin && (
-                          <TableCell className="text-right">
-                            {req.status === 'pending' ? (
-                              <Button
-                                size="sm"
-                                variant="outline"
-                                onClick={() => {
-                                  setReviewing(req)
-                                  setReviewNote('')
-                                }}
-                              >
-                                Review
-                              </Button>
-                            ) : (
-                              <span className="text-xs text-muted">Decided</span>
+                          </TableCell>
+                          <TableCell>
+                            <p className="text-sm font-medium text-foreground">{req.moduleName}</p>
+                            <p className="font-mono text-xs text-muted">{req.moduleCode}</p>
+                          </TableCell>
+                          <TableCell className="max-w-sm text-xs text-muted">
+                            <p>{req.reason}</p>
+                            {req.reviewNote && (
+                              <p className="mt-1 font-medium text-foreground">
+                                Note: {req.reviewNote}
+                              </p>
                             )}
                           </TableCell>
-                        )}
-                      </TableRow>
-                    ))}
+                          <TableCell>
+                            <StatusPill
+                              tone={
+                                req.status === 'approved'
+                                  ? 'active'
+                                  : req.status === 'pending'
+                                    ? 'warning'
+                                    : 'neutral'
+                              }
+                            >
+                              {req.status}
+                            </StatusPill>
+                          </TableCell>
+                          <TableCell className="text-right">
+                            <div className="flex items-center justify-end gap-1.5">
+                              {isSuperAdmin && req.status === 'pending' && (
+                                <Button
+                                  size="sm"
+                                  variant="outline"
+                                  onClick={() => {
+                                    setReviewing(req)
+                                    setReviewNote('')
+                                  }}
+                                >
+                                  Review
+                                </Button>
+                              )}
+                              {!isSuperAdmin && req.status !== 'pending' && (
+                                <span className="text-xs text-muted">Decided</span>
+                              )}
+                              {canDeleteThis && (
+                                <Button
+                                  type="button"
+                                  size="sm"
+                                  variant="ghost"
+                                  title={isSuperAdmin ? 'Delete request' : 'Withdraw request'}
+                                  aria-label={isSuperAdmin ? 'Delete request' : 'Withdraw request'}
+                                  onClick={() => setDeletingRequest(req)}
+                                >
+                                  <Trash2 size={14} className="text-danger" />
+                                </Button>
+                              )}
+                            </div>
+                          </TableCell>
+                        </TableRow>
+                      )
+                    })}
                   </TableBody>
                 </Table>
               )}
@@ -358,11 +473,33 @@ export function ModuleRequestsPage() {
       </div>
 
       <Dialog
-        open={createOpen}
+        open={createOpen && canSubmitRequest}
         onClose={() => !submittingRequest && setCreateOpen(false)}
         title="Request additional module"
+        className="max-w-xl"
       >
         <form onSubmit={(e) => void handleSubmitRequest(e)} className="space-y-4">
+          <div className="rounded-md border border-border bg-surface p-3">
+            <p className="text-xs font-semibold text-foreground-strong">
+              Need inspiration? Load a sample request:
+            </p>
+            <div className="mt-2 flex flex-wrap gap-1.5">
+              {MODULE_REQUEST_EXAMPLES.map((ex) => (
+                <button
+                  key={ex.id}
+                  type="button"
+                  onClick={() => {
+                    setSelectedModuleCode(ex.moduleCode)
+                    setReason(ex.reason)
+                  }}
+                  className="rounded border border-border bg-card px-2 py-1 text-[11px] font-medium text-foreground hover:border-primary/60 hover:text-primary"
+                >
+                  {ex.moduleName}
+                </button>
+              ))}
+            </div>
+          </div>
+
           <FormField label="Module *" htmlFor="mr-mod">
             <Select
               id="mr-mod"
@@ -381,13 +518,17 @@ export function ModuleRequestsPage() {
               })}
             </Select>
           </FormField>
-          <FormField label="Justification *" htmlFor="mr-reason">
+          <FormField
+            label="Justification *"
+            htmlFor="mr-reason"
+            hint="Include expected batch size, target exam track, and who will use this module."
+          >
             <textarea
               id="mr-reason"
               rows={3}
               value={reason}
               onChange={(e) => setReason(e.target.value)}
-              placeholder="Explain why your organization needs this module..."
+              placeholder="e.g. Launching a 180-student UPSC Mains cohort next month and need Biology & Attendance enabled for faculty and mentors..."
               className="w-full rounded-md border border-border bg-surface-elevated px-3 py-2 text-sm text-foreground outline-none focus:border-ring focus:ring-2 focus:ring-ring/20"
               required
             />
@@ -409,7 +550,7 @@ export function ModuleRequestsPage() {
       </Dialog>
 
       <Dialog
-        open={Boolean(reviewing)}
+        open={Boolean(reviewing) && isSuperAdmin}
         onClose={() => !deciding && setReviewing(null)}
         title={reviewing ? `Review: ${reviewing.moduleName}` : 'Review request'}
       >
@@ -455,6 +596,20 @@ export function ModuleRequestsPage() {
           </div>
         )}
       </Dialog>
+
+      <ConfirmDialog
+        open={Boolean(deletingRequest)}
+        onClose={() => setDeletingRequest(null)}
+        onConfirm={handleConfirmDelete}
+        title={isSuperAdmin ? 'Delete module request?' : 'Withdraw module request?'}
+        message={
+          deletingRequest
+            ? `Remove the request for "${deletingRequest.moduleName}" (${deletingRequest.orgName})?`
+            : ''
+        }
+        confirmText={isSuperAdmin ? 'Delete request' : 'Withdraw'}
+        confirmVariant="danger"
+      />
     </AppLayout>
   )
 }

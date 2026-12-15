@@ -12,6 +12,7 @@ import type {
   CeilingOut,
   CreateOrgResponse,
   OrgCreate,
+  OrgUpdate,
   OrganizationOut,
 } from '@/types/organization'
 
@@ -133,6 +134,30 @@ export const organizationService = {
       CreateOrgResponse | OrganizationOut | { data: CreateOrgResponse }
     >('/orgs/', payload)
     return unwrapCreatedOrganization(data)
+  },
+
+  async updateOrg(orgId: string, payload: OrgUpdate): Promise<OrganizationOut> {
+    if (developmentAuthService.shouldUseLocalStore(getAccessToken())) {
+      const mock = await import('./dev/organization.mock')
+      return mock.updateOrg(orgId, payload)
+    }
+
+    const { data } = await api.put<OrganizationOut | { data: OrganizationOut }>(
+      `/orgs/${orgId}`,
+      payload,
+    )
+    return data && typeof data === 'object' && 'data' in data
+      ? (data.data as OrganizationOut)
+      : (data as OrganizationOut)
+  },
+
+  async deleteOrg(orgId: string): Promise<void> {
+    if (developmentAuthService.shouldUseLocalStore(getAccessToken())) {
+      const mock = await import('./dev/organization.mock')
+      return mock.deleteOrg(orgId)
+    }
+
+    await api.delete(`/orgs/${orgId}`)
   },
 
   async activateOrg(orgId: string): Promise<OrganizationOut> {

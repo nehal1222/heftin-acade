@@ -3,6 +3,7 @@ import type {
   CeilingIn,
   CeilingOut,
   OrgCreate,
+  OrgUpdate,
   OrganizationOut,
 } from '@/types/organization'
 
@@ -16,6 +17,14 @@ export async function getOrg(orgId: string): Promise<OrganizationOut> {
 
 export async function createOrg(payload: OrgCreate): Promise<OrganizationOut> {
   return devAcademyMock.createOrg(payload)
+}
+
+export async function updateOrg(orgId: string, payload: OrgUpdate): Promise<OrganizationOut> {
+  return devAcademyMock.updateOrg(orgId, payload)
+}
+
+export async function deleteOrg(orgId: string): Promise<void> {
+  devAcademyMock.deleteOrg(orgId)
 }
 
 export async function activateOrg(orgId: string): Promise<OrganizationOut> {

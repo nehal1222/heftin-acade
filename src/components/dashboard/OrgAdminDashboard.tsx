@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react'
 import { Link } from 'react-router-dom'
-import { Plus, RefreshCw, Search } from 'lucide-react'
+import { Pencil, Plus, RefreshCw, Search, Trash2 } from 'lucide-react'
 import { Alert } from '@/components/ui/Alert'
 import { AsyncState } from '@/components/ui/AsyncState'
 import { Button } from '@/components/ui/Button'
 import { Card } from '@/components/ui/Card'
 import { CeilingNotice } from '@/components/ui/CeilingNotice'
+import { ConfirmDialog } from '@/components/ui/ConfirmDialog'
 import { Dialog } from '@/components/ui/Dialog'
 import { FormField } from '@/components/ui/FormField'
 import { Input } from '@/components/ui/Input'
@@ -31,9 +32,10 @@ import { getApiState, type ApiStateKind } from '@/lib/api-state'
 import { getErrorMessage, getFieldErrors } from '@/lib/axios'
 import { ROUTES } from '@/lib/constants'
 import { getCeilingTier, RIGHTS } from '@/lib/rights'
-import { batchService } from '@/services/batch.service'
+import { academyWorkspaceService } from '@/services/academy-workspace.service'
+import { batchService, type Batch } from '@/services/batch.service'
 import { dashboardService } from '@/services/dashboard.service'
-import { departmentService } from '@/services/department.service'
+import { departmentService, type Department } from '@/services/department.service'
 import { userService } from '@/services/user.service'
 import type { OrgAdminOverviewData } from '@/types/dashboard'
 import type { UserSummary } from '@/types/user'
@@ -47,12 +49,18 @@ export function OrgAdminDashboard() {
 
   const canViewUsers = hasRight(RIGHTS.USERS_VIEW)
   const canCreateUser = hasRight(RIGHTS.USERS_CREATE)
+  const canEditUser = hasRight(RIGHTS.USERS_EDIT)
   const canDeactivateUser = hasRight(RIGHTS.USERS_DEACTIVATE)
+  const canDeleteUser = hasRight(RIGHTS.USERS_DELETE) || access.org_admin
   const canViewRoles = hasRight(RIGHTS.ROLES_VIEW)
   const canViewDepartments = hasRight(RIGHTS.DEPARTMENTS_VIEW)
   const canCreateDepartment = hasRight(RIGHTS.DEPARTMENTS_CREATE)
+  const canEditDepartment = hasRight(RIGHTS.DEPARTMENTS_EDIT)
+  const canDeleteDepartment = hasRight(RIGHTS.DEPARTMENTS_DELETE) || access.org_admin
   const canViewBatches = hasRight(RIGHTS.BATCHES_VIEW)
   const canCreateBatch = hasRight(RIGHTS.BATCHES_CREATE)
+  const canEditBatch = hasRight(RIGHTS.BATCHES_EDIT)
+  const canDeleteBatch = hasRight(RIGHTS.BATCHES_DELETE) || access.org_admin
   const canViewCustomModules = hasRight(RIGHTS.CUSTOM_MODULES_VIEW)
   const canCreateExtraAdmin =
     access.org_admin &&
@@ -67,13 +75,15 @@ export function OrgAdminDashboard() {
   const [tab, setTab] = useState<OrgAdminTab>('overview')
   const [data, setData] = useState<OrgAdminOverviewData | null>(null)
   const [state, setState] = useState<ApiStateKind | 'ready'>('loading')
+  const [isRefreshing, setIsRefreshing] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
   const [memberSearch, setMemberSearch] = useState('')
   const [busyUserId, setBusyUserId] = useState<string | null>(null)
 
-  // Quick Add User modal
+  // Add / Edit User modal
   const [userModalOpen, setUserModalOpen] = useState(false)
+  const [editingUser, setEditingUser] = useState<UserSummary | null>(null)
   const [userSubmitting, setUserSubmitting] = useState(false)
   const [userError, setUserError] = useState<string | null>(null)
   const [userFieldErrors, setUserFieldErrors] = useState<Record<string, string>>({})
@@ -84,31 +94,55 @@ export function OrgAdminDashboard() {
     role_id: '',
   })
 
-  // Quick Add Department / Batch modals
+  // Add / Edit Department modal
   const [deptModalOpen, setDeptModalOpen] = useState(false)
+  const [editingDept, setEditingDept] = useState<Department | null>(null)
   const [deptName, setDeptName] = useState('')
   const [deptSaving, setDeptSaving] = useState(false)
 
+  // Add / Edit Batch modal
   const [batchModalOpen, setBatchModalOpen] = useState(false)
+  const [editingBatch, setEditingBatch] = useState<Batch | null>(null)
   const [batchName, setBatchName] = useState('')
   const [batchDeptId, setBatchDeptId] = useState('')
   const [batchSaving, setBatchSaving] = useState(false)
 
-  const load = useCallback(async () => {
-    setState('loading')
-    setError(null)
-    try {
-      const overview = await dashboardService.loadOrgAdminOverview(rights)
-      setData(overview)
-      setState('ready')
-    } catch (err) {
-      const apiState = getApiState(err)
-      setState(apiState)
-      if (apiState !== 'forbidden') {
-        setError(getErrorMessage(err, 'Failed to load organization overview.'))
+  // Confirm delete target
+  const [deleteTarget, setDeleteTarget] = useState<
+    | { kind: 'user'; id: string; label: string }
+    | { kind: 'department'; id: string; label: string }
+    | { kind: 'batch'; id: string; label: string }
+    | null
+  >(null)
+  const [deleteLoading, setDeleteLoading] = useState(false)
+
+  const load = useCallback(
+    async (isManualRefresh = false) => {
+      if (isManualRefresh) {
+        setIsRefreshing(true)
+      } else {
+        setState('loading')
       }
-    }
-  }, [rights])
+      setError(null)
+      try {
+        const overview = await dashboardService.loadOrgAdminOverview(rights)
+        setData(overview)
+        setState('ready')
+        if (isManualRefresh) {
+          setNotice('Organization overview refreshed.')
+        }
+      } catch (err) {
+        const apiState = getApiState(err)
+        if (!isManualRefresh) setState(apiState)
+        if (apiState !== 'forbidden') {
+          setError(getErrorMessage(err, 'Failed to load organization overview.'))
+        }
+      } finally {
+        if (isManualRefresh) setIsRefreshing(false)
+      }
+    },
+    [rights],
+  )
 
   useEffect(() => {
     if (ceilingTier === 'empty') {
@@ -143,35 +177,110 @@ export function OrgAdminDashboard() {
     )
   }, [users, memberSearch])
 
-  async function handleCreateUser(event: FormEvent<HTMLFormElement>) {
+  function openCreateUserModal() {
+    setEditingUser(null)
+    setUserForm({ display_name: '', email: '', password: '', role_id: '' })
+    setUserError(null)
+    setUserFieldErrors({})
+    setUserModalOpen(true)
+  }
+
+  function openEditUserModal(member: UserSummary) {
+    setEditingUser(member)
+    setUserForm({
+      display_name: member.display_name,
+      email: member.email,
+      password: '',
+      role_id: member.role?.id ?? '',
+    })
+    setUserError(null)
+    setUserFieldErrors({})
+    setUserModalOpen(true)
+  }
+
+  async function handleSaveUser(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     setUserError(null)
     setUserFieldErrors({})
     setUserSubmitting(true)
     try {
-      const created = await userService.createUser({
-        display_name: userForm.display_name.trim(),
-        email: userForm.email.trim(),
-        password: userForm.password,
-        mobile: null,
-        employee_id: null,
-        role_id: userForm.role_id || null,
-      })
-      const summary: UserSummary = {
-        id: created.id,
-        email: created.email,
-        display_name: created.display_name,
-        employee_id: created.employee_id,
-        status: created.status,
-        role: created.role,
+      if (editingUser) {
+        const updated = await userService.updateUser(editingUser.id, {
+          display_name: userForm.display_name.trim(),
+          email: userForm.email.trim(),
+          mobile: null,
+          employee_id: editingUser.employee_id ?? null,
+        })
+        if (userForm.role_id !== (editingUser.role?.id ?? '')) {
+          if (userForm.role_id) {
+            await userService.assignRole(editingUser.id, userForm.role_id)
+          } else {
+            await userService.revokeRole(editingUser.id)
+          }
+        }
+        const matchedRole = roles.find((r) => r.id === userForm.role_id)
+        const summary: UserSummary = {
+          id: updated.id,
+          email: updated.email,
+          display_name: updated.display_name,
+          employee_id: updated.employee_id,
+          status: updated.status,
+          role: matchedRole
+            ? { id: matchedRole.id, name: matchedRole.name, display_name: matchedRole.display_name }
+            : null,
+        }
+        setData((current) =>
+          current
+            ? { ...current, users: current.users.map((u) => (u.id === summary.id ? summary : u)) }
+            : current,
+        )
+        academyWorkspaceService.logActivity({
+          actor: user?.full_name || 'Organization Admin',
+          actorId: user?.id,
+          actorEmail: user?.email,
+          orgId: user?.organization?.id,
+          role: 'Organization Admin',
+          action: 'Updated user profile',
+          target: summary.display_name,
+          category: 'access',
+        })
+        setNotice(`User "${summary.display_name}" updated.`)
+      } else {
+        const created = await userService.createUser({
+          display_name: userForm.display_name.trim(),
+          email: userForm.email.trim(),
+          password: userForm.password,
+          mobile: null,
+          employee_id: null,
+          role_id: userForm.role_id || null,
+        })
+        const summary: UserSummary = {
+          id: created.id,
+          email: created.email,
+          display_name: created.display_name,
+          employee_id: created.employee_id,
+          status: created.status,
+          role: created.role,
+        }
+        setData((current) => (current ? { ...current, users: [summary, ...current.users] } : current))
+        academyWorkspaceService.logActivity({
+          actor: user?.full_name || 'Organization Admin',
+          actorId: user?.id,
+          actorEmail: user?.email,
+          orgId: user?.organization?.id,
+          role: 'Organization Admin',
+          action: 'Created user account',
+          target: created.display_name,
+          category: 'access',
+        })
+        setNotice(`User "${created.display_name}" created.`)
       }
-      setData((current) => (current ? { ...current, users: [summary, ...current.users] } : current))
       setUserModalOpen(false)
+      setEditingUser(null)
       setUserForm({ display_name: '', email: '', password: '', role_id: '' })
-      setNotice(`User "${created.display_name}" created.`)
     } catch (err) {
       setUserFieldErrors(getFieldErrors(err))
-      setUserError(getErrorMessage(err, 'Failed to create user.'))
+      setUserError(getErrorMessage(err, editingUser ? 'Failed to update user.' : 'Failed to create user.'))
     } finally {
       setUserSubmitting(false)
     }
@@ -204,47 +313,145 @@ export function OrgAdminDashboard() {
     }
   }
 
-  async function handleCreateDepartment(event: FormEvent<HTMLFormElement>) {
+  function openCreateDepartmentModal() {
+    setEditingDept(null)
+    setDeptName('')
+    setDeptModalOpen(true)
+  }
+
+  function openEditDepartmentModal(dept: Department) {
+    setEditingDept(dept)
+    setDeptName(dept.name)
+    setDeptModalOpen(true)
+  }
+
+  async function handleSaveDepartment(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     if (!deptName.trim()) return
     setDeptSaving(true)
     setError(null)
     try {
-      const created = await departmentService.createDepartment({ name: deptName.trim() })
-      setData((current) =>
-        current ? { ...current, departments: [created, ...current.departments] } : current,
-      )
+      if (editingDept) {
+        const updated = await departmentService.updateDepartment(editingDept.id, {
+          name: deptName.trim(),
+        })
+        setData((current) =>
+          current
+            ? {
+                ...current,
+                departments: current.departments.map((d) => (d.id === updated.id ? updated : d)),
+              }
+            : current,
+        )
+        setNotice(`Department "${updated.name}" updated.`)
+      } else {
+        const created = await departmentService.createDepartment({ name: deptName.trim() })
+        setData((current) =>
+          current ? { ...current, departments: [created, ...current.departments] } : current,
+        )
+        setNotice(`Department "${created.name}" created.`)
+      }
       setDeptName('')
+      setEditingDept(null)
       setDeptModalOpen(false)
-      setNotice(`Department "${created.name}" created.`)
     } catch (err) {
-      setError(getErrorMessage(err, 'Failed to create department.'))
+      setError(
+        getErrorMessage(err, editingDept ? 'Failed to update department.' : 'Failed to create department.'),
+      )
     } finally {
       setDeptSaving(false)
     }
   }
 
-  async function handleCreateBatch(event: FormEvent<HTMLFormElement>) {
+  function openCreateBatchModal() {
+    setEditingBatch(null)
+    setBatchName('')
+    setBatchDeptId('')
+    setBatchModalOpen(true)
+  }
+
+  function openEditBatchModal(batch: Batch) {
+    setEditingBatch(batch)
+    setBatchName(batch.name)
+    setBatchDeptId(batch.department_id ?? '')
+    setBatchModalOpen(true)
+  }
+
+  async function handleSaveBatch(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     if (!batchName.trim()) return
     setBatchSaving(true)
     setError(null)
     try {
-      const created = await batchService.createBatch({
-        name: batchName.trim(),
-        department_id: batchDeptId || null,
-      })
-      setData((current) =>
-        current ? { ...current, batches: [created, ...current.batches] } : current,
-      )
+      if (editingBatch) {
+        const updated = await batchService.updateBatch(editingBatch.id, {
+          name: batchName.trim(),
+          department_id: batchDeptId || null,
+        })
+        setData((current) =>
+          current
+            ? {
+                ...current,
+                batches: current.batches.map((b) => (b.id === updated.id ? updated : b)),
+              }
+            : current,
+        )
+        setNotice(`Batch "${updated.name}" updated.`)
+      } else {
+        const created = await batchService.createBatch({
+          name: batchName.trim(),
+          department_id: batchDeptId || null,
+        })
+        setData((current) =>
+          current ? { ...current, batches: [created, ...current.batches] } : current,
+        )
+        setNotice(`Batch "${created.name}" created.`)
+      }
       setBatchName('')
       setBatchDeptId('')
+      setEditingBatch(null)
       setBatchModalOpen(false)
-      setNotice(`Batch "${created.name}" created.`)
     } catch (err) {
-      setError(getErrorMessage(err, 'Failed to create batch.'))
+      setError(getErrorMessage(err, editingBatch ? 'Failed to update batch.' : 'Failed to create batch.'))
     } finally {
       setBatchSaving(false)
+    }
+  }
+
+  async function handleConfirmDelete() {
+    if (!deleteTarget) return
+    setDeleteLoading(true)
+    setError(null)
+    try {
+      if (deleteTarget.kind === 'user') {
+        await userService.deleteUser(deleteTarget.id)
+        setData((current) =>
+          current ? { ...current, users: current.users.filter((u) => u.id !== deleteTarget.id) } : current,
+        )
+      } else if (deleteTarget.kind === 'department') {
+        await departmentService.deleteDepartment(deleteTarget.id)
+        setData((current) =>
+          current
+            ? {
+                ...current,
+                departments: current.departments.filter((d) => d.id !== deleteTarget.id),
+              }
+            : current,
+        )
+      } else {
+        await batchService.deleteBatch(deleteTarget.id)
+        setData((current) =>
+          current
+            ? { ...current, batches: current.batches.filter((b) => b.id !== deleteTarget.id) }
+            : current,
+        )
+      }
+      setNotice(`Deleted "${deleteTarget.label}".`)
+      setDeleteTarget(null)
+    } catch (err) {
+      setError(getErrorMessage(err, 'Failed to delete record.'))
+    } finally {
+      setDeleteLoading(false)
     }
   }
 
@@ -286,20 +493,18 @@ export function OrgAdminDashboard() {
         actions={
           <>
             {ceilingTier !== 'empty' && (
-              <Button variant="outline" size="sm" onClick={() => void load()}>
-                <RefreshCw size={14} className="mr-1.5" />
-                Refresh
+              <Button
+                variant="outline"
+                size="sm"
+                disabled={isRefreshing}
+                onClick={() => void load(true)}
+              >
+                <RefreshCw size={14} className={`mr-1.5 ${isRefreshing ? 'animate-spin' : ''}`} />
+                {isRefreshing ? 'Refreshing...' : 'Refresh'}
               </Button>
             )}
             {canCreateUser && ceilingTier !== 'empty' && (
-              <Button
-                size="sm"
-                onClick={() => {
-                  setUserError(null)
-                  setUserFieldErrors({})
-                  setUserModalOpen(true)
-                }}
-              >
+              <Button size="sm" onClick={openCreateUserModal}>
                 <Plus size={14} className="mr-1.5" />
                 Add User
               </Button>
@@ -450,7 +655,9 @@ export function OrgAdminDashboard() {
                       <TableHead>Member</TableHead>
                       <TableHead>Role</TableHead>
                       <TableHead>Status</TableHead>
-                      {canDeactivateUser && <TableHead className="text-right">Action</TableHead>}
+                      {(canEditUser || canDeactivateUser || canDeleteUser) && (
+                        <TableHead className="text-right">Actions</TableHead>
+                      )}
                     </TableRow>
                   </TableHeader>
                   <TableBody>
@@ -468,16 +675,50 @@ export function OrgAdminDashboard() {
                             {member.status}
                           </StatusPill>
                         </TableCell>
-                        {canDeactivateUser && (
+                        {(canEditUser || canDeactivateUser || canDeleteUser) && (
                           <TableCell className="text-right">
-                            <Button
-                              variant="ghost"
-                              size="sm"
-                              loading={busyUserId === member.id}
-                              onClick={() => void handleToggleUser(member)}
-                            >
-                              {member.status === 'active' ? 'Deactivate' : 'Activate'}
-                            </Button>
+                            <div className="flex flex-wrap justify-end gap-1.5">
+                              {canEditUser && (
+                                <Button
+                                  type="button"
+                                  variant="outline"
+                                  size="sm"
+                                  onClick={() => openEditUserModal(member)}
+                                >
+                                  <Pencil size={12} className="mr-1" />
+                                  Edit
+                                </Button>
+                              )}
+                              {canDeactivateUser && (
+                                <Button
+                                  type="button"
+                                  variant="ghost"
+                                  size="sm"
+                                  loading={busyUserId === member.id}
+                                  onClick={() => void handleToggleUser(member)}
+                                >
+                                  {member.status === 'active' ? 'Deactivate' : 'Activate'}
+                                </Button>
+                              )}
+                              {canDeleteUser && (
+                                <Button
+                                  type="button"
+                                  variant="ghost"
+                                  size="sm"
+                                  className="text-danger hover:bg-danger/10"
+                                  aria-label={`Delete ${member.display_name}`}
+                                  onClick={() =>
+                                    setDeleteTarget({
+                                      kind: 'user',
+                                      id: member.id,
+                                      label: member.display_name,
+                                    })
+                                  }
+                                >
+                                  <Trash2 size={13} />
+                                </Button>
+                              )}
+                            </div>
                           </TableCell>
                         )}
                       </TableRow>
@@ -564,7 +805,7 @@ export function OrgAdminDashboard() {
                     title="Departments"
                     action={
                       canCreateDepartment ? (
-                        <Button size="sm" variant="outline" onClick={() => setDeptModalOpen(true)}>
+                        <Button size="sm" variant="outline" onClick={openCreateDepartmentModal}>
                           <Plus size={13} className="mr-1" />
                           Add
                         </Button>
@@ -576,11 +817,42 @@ export function OrgAdminDashboard() {
                   ) : (
                     <div className="divide-y divide-border">
                       {departments.map((dept) => (
-                        <div key={dept.id} className="flex items-center justify-between py-2.5">
+                        <div key={dept.id} className="flex items-center justify-between gap-2 py-2.5">
                           <span className="text-sm font-medium text-foreground-strong">{dept.name}</span>
-                          <StatusPill tone={dept.is_active ? 'active' : 'neutral'}>
-                            {dept.is_active ? 'Active' : 'Inactive'}
-                          </StatusPill>
+                          <div className="flex items-center gap-1.5">
+                            <StatusPill tone={dept.is_active ? 'active' : 'neutral'}>
+                              {dept.is_active ? 'Active' : 'Inactive'}
+                            </StatusPill>
+                            {canEditDepartment && (
+                              <Button
+                                type="button"
+                                size="sm"
+                                variant="outline"
+                                onClick={() => openEditDepartmentModal(dept)}
+                              >
+                                <Pencil size={12} className="mr-1" />
+                                Edit
+                              </Button>
+                            )}
+                            {canDeleteDepartment && (
+                              <Button
+                                type="button"
+                                size="sm"
+                                variant="ghost"
+                                className="text-danger hover:bg-danger/10"
+                                aria-label={`Delete ${dept.name}`}
+                                onClick={() =>
+                                  setDeleteTarget({
+                                    kind: 'department',
+                                    id: dept.id,
+                                    label: dept.name,
+                                  })
+                                }
+                              >
+                                <Trash2 size={13} />
+                              </Button>
+                            )}
+                          </div>
                         </div>
                       ))}
                     </div>
@@ -594,7 +866,7 @@ export function OrgAdminDashboard() {
                     title="Batches"
                     action={
                       canCreateBatch ? (
-                        <Button size="sm" variant="outline" onClick={() => setBatchModalOpen(true)}>
+                        <Button size="sm" variant="outline" onClick={openCreateBatchModal}>
                           <Plus size={13} className="mr-1" />
                           Add
                         </Button>
@@ -606,11 +878,42 @@ export function OrgAdminDashboard() {
                   ) : (
                     <div className="divide-y divide-border">
                       {batches.map((batch) => (
-                        <div key={batch.id} className="flex items-center justify-between py-2.5">
+                        <div key={batch.id} className="flex items-center justify-between gap-2 py-2.5">
                           <span className="text-sm font-medium text-foreground-strong">{batch.name}</span>
-                          <StatusPill tone={batch.is_active ? 'active' : 'neutral'}>
-                            {batch.is_active ? 'Active' : 'Inactive'}
-                          </StatusPill>
+                          <div className="flex items-center gap-1.5">
+                            <StatusPill tone={batch.is_active ? 'active' : 'neutral'}>
+                              {batch.is_active ? 'Active' : 'Inactive'}
+                            </StatusPill>
+                            {canEditBatch && (
+                              <Button
+                                type="button"
+                                size="sm"
+                                variant="outline"
+                                onClick={() => openEditBatchModal(batch)}
+                              >
+                                <Pencil size={12} className="mr-1" />
+                                Edit
+                              </Button>
+                            )}
+                            {canDeleteBatch && (
+                              <Button
+                                type="button"
+                                size="sm"
+                                variant="ghost"
+                                className="text-danger hover:bg-danger/10"
+                                aria-label={`Delete ${batch.name}`}
+                                onClick={() =>
+                                  setDeleteTarget({
+                                    kind: 'batch',
+                                    id: batch.id,
+                                    label: batch.name,
+                                  })
+                                }
+                              >
+                                <Trash2 size={13} />
+                              </Button>
+                            )}
+                          </div>
                         </div>
                       ))}
                     </div>
@@ -622,8 +925,15 @@ export function OrgAdminDashboard() {
         </>
       )}
 
-      <Dialog open={userModalOpen} onClose={() => setUserModalOpen(false)} title="Add organization user">
-        <form onSubmit={(e) => void handleCreateUser(e)} className="space-y-4">
+      <Dialog
+        open={userModalOpen}
+        onClose={() => {
+          setUserModalOpen(false)
+          setEditingUser(null)
+        }}
+        title={editingUser ? 'Edit organization user' : 'Add organization user'}
+      >
+        <form onSubmit={(e) => void handleSaveUser(e)} className="space-y-4">
           {userError && <Alert variant="error">{userError}</Alert>}
           <FormField label="Full name *" htmlFor="oa-u-name" error={userFieldErrors.display_name}>
             <Input
@@ -642,15 +952,17 @@ export function OrgAdminDashboard() {
               required
             />
           </FormField>
-          <FormField label="Temporary password *" htmlFor="oa-u-pass" error={userFieldErrors.password}>
-            <Input
-              id="oa-u-pass"
-              type="password"
-              value={userForm.password}
-              onChange={(e) => setUserForm((p) => ({ ...p, password: e.target.value }))}
-              required
-            />
-          </FormField>
+          {!editingUser && (
+            <FormField label="Temporary password *" htmlFor="oa-u-pass" error={userFieldErrors.password}>
+              <Input
+                id="oa-u-pass"
+                type="password"
+                value={userForm.password}
+                onChange={(e) => setUserForm((p) => ({ ...p, password: e.target.value }))}
+                required
+              />
+            </FormField>
+          )}
           <FormField label="Single assigned role" htmlFor="oa-u-role" error={userFieldErrors.role_id}>
             <Select
               id="oa-u-role"
@@ -666,18 +978,33 @@ export function OrgAdminDashboard() {
             </Select>
           </FormField>
           <div className="flex justify-end gap-2 pt-2">
-            <Button variant="outline" onClick={() => setUserModalOpen(false)} disabled={userSubmitting}>
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => {
+                setUserModalOpen(false)
+                setEditingUser(null)
+              }}
+              disabled={userSubmitting}
+            >
               Cancel
             </Button>
             <Button type="submit" loading={userSubmitting}>
-              Create user
+              {editingUser ? 'Save changes' : 'Create user'}
             </Button>
           </div>
         </form>
       </Dialog>
 
-      <Dialog open={deptModalOpen} onClose={() => setDeptModalOpen(false)} title="Create department">
-        <form onSubmit={(e) => void handleCreateDepartment(e)} className="space-y-4">
+      <Dialog
+        open={deptModalOpen}
+        onClose={() => {
+          setDeptModalOpen(false)
+          setEditingDept(null)
+        }}
+        title={editingDept ? 'Edit department' : 'Create department'}
+      >
+        <form onSubmit={(e) => void handleSaveDepartment(e)} className="space-y-4">
           <FormField label="Department name *" htmlFor="oa-dept-name">
             <Input
               id="oa-dept-name"
@@ -688,18 +1015,33 @@ export function OrgAdminDashboard() {
             />
           </FormField>
           <div className="flex justify-end gap-2">
-            <Button variant="outline" onClick={() => setDeptModalOpen(false)} disabled={deptSaving}>
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => {
+                setDeptModalOpen(false)
+                setEditingDept(null)
+              }}
+              disabled={deptSaving}
+            >
               Cancel
             </Button>
             <Button type="submit" loading={deptSaving}>
-              Create
+              {editingDept ? 'Save changes' : 'Create'}
             </Button>
           </div>
         </form>
       </Dialog>
 
-      <Dialog open={batchModalOpen} onClose={() => setBatchModalOpen(false)} title="Create batch">
-        <form onSubmit={(e) => void handleCreateBatch(e)} className="space-y-4">
+      <Dialog
+        open={batchModalOpen}
+        onClose={() => {
+          setBatchModalOpen(false)
+          setEditingBatch(null)
+        }}
+        title={editingBatch ? 'Edit batch' : 'Create batch'}
+      >
+        <form onSubmit={(e) => void handleSaveBatch(e)} className="space-y-4">
           <FormField label="Batch name *" htmlFor="oa-batch-name">
             <Input
               id="oa-batch-name"
@@ -728,15 +1070,38 @@ export function OrgAdminDashboard() {
             </FormField>
           )}
           <div className="flex justify-end gap-2">
-            <Button variant="outline" onClick={() => setBatchModalOpen(false)} disabled={batchSaving}>
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => {
+                setBatchModalOpen(false)
+                setEditingBatch(null)
+              }}
+              disabled={batchSaving}
+            >
               Cancel
             </Button>
             <Button type="submit" loading={batchSaving}>
-              Create
+              {editingBatch ? 'Save changes' : 'Create'}
             </Button>
           </div>
         </form>
       </Dialog>
+
+      <ConfirmDialog
+        open={Boolean(deleteTarget)}
+        onClose={() => setDeleteTarget(null)}
+        onConfirm={() => void handleConfirmDelete()}
+        loading={deleteLoading}
+        title={`Delete ${deleteTarget?.kind ?? 'record'}?`}
+        message={
+          deleteTarget
+            ? `Permanently delete "${deleteTarget.label}"? This action cannot be undone.`
+            : ''
+        }
+        confirmText="Delete"
+        confirmVariant="danger"
+      />
     </div>
   )
 }

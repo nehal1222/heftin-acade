@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback, useMemo } from 'react'
-import { Plus, Search, RefreshCw, UserCheck, UserX, KeyRound, Mail, Pencil, ShieldCheck } from 'lucide-react'
+import { Plus, Search, RefreshCw, UserCheck, UserX, KeyRound, Mail, Pencil, ShieldCheck, History, Trash2 } from 'lucide-react'
 import { AppLayout } from '@/layouts/AppLayout'
 import { Button } from '@/components/ui/Button'
 import { Input } from '@/components/ui/Input'
@@ -17,6 +17,7 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/Table'
+import { academyWorkspaceService } from '@/services/academy-workspace.service'
 import { userService } from '@/services/user.service'
 import { roleService } from '@/services/role.service'
 import { getErrorMessage, getFieldErrors } from '@/lib/axios'
@@ -48,8 +49,13 @@ function UsersPageContent({ orgId }: Pick<UsersPageProps, 'orgId'>) {
   const canEdit = hasRight(platformMode ? RIGHTS.PLATFORM_USERS_EDIT : RIGHTS.USERS_EDIT)
   const canAssignRole = hasRight(platformMode ? RIGHTS.PLATFORM_ROLES_ASSIGN : RIGHTS.ROLES_ASSIGN)
   const canDeactivate = hasRight(platformMode ? RIGHTS.PLATFORM_USERS_EDIT : RIGHTS.USERS_DEACTIVATE)
+  const canDelete =
+    hasRight(platformMode ? RIGHTS.PLATFORM_USERS_EDIT : RIGHTS.USERS_DELETE) ||
+    access.org_admin ||
+    access.heftin_admin
   const canResetPassword = hasRight(platformMode ? RIGHTS.PLATFORM_USERS_EDIT : RIGHTS.USERS_RESET_PASSWORD)
   const effectiveRights = user?.rights ?? []
+  const currentUserEmail = (user?.email ?? '').toLowerCase()
   const ceilingTier = platformMode ? 'full' : getCeilingTier(effectiveRights, { subjects })
   const [users, setUsers] = useState<UserSummary[]>([])
   const [roles, setRoles] = useState<Role[]>([])
@@ -90,6 +96,9 @@ function UsersPageContent({ orgId }: Pick<UsersPageProps, 'orgId'>) {
   const [passwordLoading, setPasswordLoading] = useState(false)
   const [passwordError, setPasswordError] = useState<string | null>(null)
   const [passwordFieldErrors, setPasswordFieldErrors] = useState<Record<string, string>>({})
+  const [activityUser, setActivityUser] = useState<UserSummary | null>(null)
+  const [deletingUser, setDeletingUser] = useState<UserSummary | null>(null)
+  const [deleteLoading, setDeleteLoading] = useState(false)
 
   const loadData = useCallback(async () => {
     setIsLoading(true)
@@ -366,6 +375,33 @@ function UsersPageContent({ orgId }: Pick<UsersPageProps, 'orgId'>) {
     }
   }
 
+  async function handleConfirmDeleteUser() {
+    if (!deletingUser || !canDelete) return
+    setDeleteLoading(true)
+    setPageError(null)
+    try {
+      await userService.deleteUser(deletingUser.id, orgId)
+      setUsers((prev) => prev.filter((item) => item.id !== deletingUser.id))
+      academyWorkspaceService.logActivity({
+        actor: user?.full_name || 'Admin',
+        actorId: user?.id,
+        actorEmail: user?.email,
+        orgId: orgId || user?.organization?.id,
+        role: access.heftin_admin ? 'Super Admin' : 'Organization Admin',
+        action: 'Deleted user account',
+        target: `${deletingUser.display_name} (${deletingUser.email})`,
+        category: 'access',
+      })
+      setActionSuccess(`User ${deletingUser.display_name} deleted.`)
+      setDeletingUser(null)
+    } catch (err) {
+      setPageError(getErrorMessage(err, 'Failed to delete user.'))
+      setDeletingUser(null)
+    } finally {
+      setDeleteLoading(false)
+    }
+  }
+
   return (
     <>
       <div className="mx-auto max-w-6xl space-y-6">
@@ -548,6 +584,16 @@ function UsersPageContent({ orgId }: Pick<UsersPageProps, 'orgId'>) {
                       </TableCell>
                       <TableCell className="text-right">
                         <div className="flex flex-wrap items-center justify-end gap-1">
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            onClick={() => setActivityUser(user)}
+                            className="h-8 px-2.5 text-xs"
+                            title="View user profile activity log"
+                          >
+                            <History size={12} className="mr-1" />
+                            Activity
+                          </Button>
                           {canEdit && <Button
                             variant="ghost"
                             size="sm"
@@ -611,6 +657,18 @@ function UsersPageContent({ orgId }: Pick<UsersPageProps, 'orgId'>) {
                               <UserCheck size={14} />
                             </Button>
                           ) : null}
+                          {canDelete && user.email.toLowerCase() !== currentUserEmail && (
+                            <Button
+                              variant="ghost"
+                              size="sm"
+                              className="text-danger hover:bg-danger/10 hover:text-danger"
+                              title="Delete User"
+                              aria-label={`Delete ${user.display_name}`}
+                              onClick={() => setDeletingUser(user)}
+                            >
+                              <Trash2 size={14} />
+                            </Button>
+                          )}
                         </div>
                       </TableCell>
                     </TableRow>
@@ -921,6 +979,63 @@ function UsersPageContent({ orgId }: Pick<UsersPageProps, 'orgId'>) {
           onClose={() => setConfirmUser(null)}
         />
       )}
+
+      <ConfirmDialog
+        open={Boolean(deletingUser)}
+        onClose={() => !deleteLoading && setDeletingUser(null)}
+        onConfirm={() => void handleConfirmDeleteUser()}
+        title="Delete User"
+        message={
+          deletingUser
+            ? `Permanently remove ${deletingUser.display_name} (${deletingUser.email}) from this organization?`
+            : ''
+        }
+        confirmText="Delete User"
+        confirmVariant="danger"
+        loading={deleteLoading}
+      />
+
+      <Dialog
+        open={Boolean(activityUser)}
+        onClose={() => setActivityUser(null)}
+        title={activityUser ? `Activity Log — ${activityUser.display_name}` : 'User Activity'}
+        className="max-w-2xl"
+      >
+        {activityUser && (() => {
+          const items = academyWorkspaceService.listActivityForUser({
+            userId: activityUser.id,
+            email: activityUser.email,
+            fullName: activityUser.display_name,
+          })
+          return items.length === 0 ? (
+            <p className="py-6 text-center text-xs text-muted">
+              No recorded profile activity for {activityUser.display_name} ({activityUser.email}) yet.
+            </p>
+          ) : (
+            <div className="space-y-3">
+              <p className="text-xs text-muted">
+                Showing {items.length} event{items.length === 1 ? '' : 's'} linked to {activityUser.email}.
+              </p>
+              <div className="max-h-80 divide-y divide-border overflow-y-auto rounded-md border border-border">
+                {items.map((entry) => (
+                  <div key={entry.id} className="flex items-start justify-between gap-3 px-3.5 py-2.5 text-xs">
+                    <div>
+                      <p className="font-medium text-foreground-strong">{entry.action}</p>
+                      <p className="text-muted">Target: {entry.target}</p>
+                    </div>
+                    <div className="shrink-0 text-right">
+                      <span className="rounded bg-surface px-1.5 py-0.5 text-[10px] font-semibold uppercase text-muted">
+                        {entry.category}
+                      </span>
+                      <p className="mt-1 text-[11px] text-muted">{entry.timestamp}</p>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )
+        })()}
+      </Dialog>
     </>
   )
 }

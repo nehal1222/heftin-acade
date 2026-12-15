@@ -2,12 +2,14 @@ import { useState, useEffect, useCallback, useMemo } from 'react'
 import { useNavigate } from 'react-router-dom'
 import {
   Plus,
+  Pencil,
   RefreshCw,
   Building2,
   CheckCircle2,
   XCircle,
   Shield,
   Search,
+  Trash2,
   X,
   AlertTriangle,
 } from 'lucide-react'
@@ -70,6 +72,15 @@ export function PlatformPage() {
   const [searchQuery, setSearchQuery] = useState('')
   const [statusFilter, setStatusFilter] = useState<'all' | 'active' | 'inactive'>('all')
   const [pendingDeactivateOrg, setPendingDeactivateOrg] = useState<OrganizationOut | null>(null)
+  const [pendingDeleteOrg, setPendingDeleteOrg] = useState<OrganizationOut | null>(null)
+  const [editingOrg, setEditingOrg] = useState<OrganizationOut | null>(null)
+  const [editForm, setEditForm] = useState<{ name: string; slug: string; org_type: OrgType }>({
+    name: '',
+    slug: '',
+    org_type: 'coaching',
+  })
+  const [editLoading, setEditLoading] = useState(false)
+  const [editError, setEditError] = useState<string | null>(null)
   const [modules, setModules] = useState<ModuleOut[]>([])
   const [isLoading, setIsLoading] = useState(true)
   const [pageError, setPageError] = useState<string | null>(null)
@@ -335,6 +346,54 @@ export function PlatformPage() {
     }
   }
 
+  function openEditOrg(org: OrganizationOut) {
+    setEditingOrg(org)
+    setEditForm({ name: org.name, slug: org.slug, org_type: org.org_type })
+    setEditError(null)
+  }
+
+  async function handleUpdateOrg(e: React.FormEvent) {
+    e.preventDefault()
+    if (!editingOrg) return
+    const trimmedName = editForm.name.trim()
+    const trimmedSlug = editForm.slug.trim()
+    if (!trimmedName || !trimmedSlug) {
+      setEditError('Organization name and slug are required.')
+      return
+    }
+    if (!isValidOrgSlug(trimmedSlug)) {
+      setEditError('Slug must use lowercase letters, numbers, and single hyphens.')
+      return
+    }
+    setEditLoading(true)
+    setEditError(null)
+    try {
+      const updated = await organizationService.updateOrg(editingOrg.id, {
+        name: trimmedName,
+        slug: trimmedSlug,
+        org_type: editForm.org_type,
+      })
+      setOrgs((prev) => prev.map((o) => (o.id === updated.id ? updated : o)))
+      setEditingOrg(null)
+      setActionSuccess(`Organization "${updated.name}" updated.`)
+    } catch (err) {
+      setEditError(getErrorMessage(err, 'Failed to update organization.'))
+    } finally {
+      setEditLoading(false)
+    }
+  }
+
+  async function handleDeleteOrg(org: OrganizationOut) {
+    try {
+      await organizationService.deleteOrg(org.id)
+      setOrgs((prev) => prev.filter((o) => o.id !== org.id))
+      setPendingDeleteOrg(null)
+      setActionSuccess(`Organization "${org.name}" deleted.`)
+    } catch (err) {
+      setPageError(getErrorMessage(err, 'Failed to delete organization.'))
+    }
+  }
+
   if (!isHeftinAdmin) {
     return (
       <AppLayout>
@@ -526,6 +585,14 @@ export function PlatformPage() {
                         <Button
                           variant="outline"
                           size="sm"
+                          onClick={() => openEditOrg(org)}
+                        >
+                          <Pencil size={13} />
+                          Edit
+                        </Button>
+                        <Button
+                          variant="outline"
+                          size="sm"
                           onClick={() => void handleOpenCeilingDrawer(org)}
                         >
                           <Shield size={14} />
@@ -563,6 +630,16 @@ export function PlatformPage() {
                           ) : (
                             <CheckCircle2 size={14} className="text-emerald-600" />
                           )}
+                        </Button>
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="sm"
+                          className="text-danger hover:bg-danger/10"
+                          onClick={() => setPendingDeleteOrg(org)}
+                          aria-label={`Delete ${org.name}`}
+                        >
+                          <Trash2 size={14} />
                         </Button>
                       </div>
                     </TableCell>
@@ -994,6 +1071,103 @@ export function PlatformPage() {
         confirmText="Deactivate"
         confirmVariant="danger"
       />
+
+      <ConfirmDialog
+        open={Boolean(pendingDeleteOrg)}
+        onClose={() => setPendingDeleteOrg(null)}
+        onConfirm={() => {
+          if (pendingDeleteOrg) {
+            void handleDeleteOrg(pendingDeleteOrg)
+          }
+        }}
+        title="Delete organization?"
+        message={
+          pendingDeleteOrg
+            ? `Permanently delete "${pendingDeleteOrg.name}"? This removes the organization record and cannot be undone.`
+            : ''
+        }
+        confirmText="Delete"
+        confirmVariant="danger"
+      />
+
+      {editingOrg && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="edit-org-modal-title"
+        >
+          <div className="w-full max-w-md rounded-xl border border-border bg-card p-6 shadow-xl">
+            <h2
+              id="edit-org-modal-title"
+              className="text-lg font-semibold text-foreground-strong"
+            >
+              Edit Organization
+            </h2>
+            <p className="mt-1 text-xs text-muted">
+              Update organization display name, URL slug, or institution type.
+            </p>
+            {editError && (
+              <div className="mt-4">
+                <Alert variant="error">{editError}</Alert>
+              </div>
+            )}
+            <form onSubmit={(e) => void handleUpdateOrg(e)} className="mt-4 space-y-4">
+              <div>
+                <label className="text-xs font-semibold text-foreground">
+                  Organization Name *
+                </label>
+                <Input
+                  className="mt-1"
+                  value={editForm.name}
+                  onChange={(e) => setEditForm((p) => ({ ...p, name: e.target.value }))}
+                  required
+                />
+              </div>
+              <div>
+                <label className="text-xs font-semibold text-foreground">Slug *</label>
+                <Input
+                  className="mt-1 font-mono"
+                  value={editForm.slug}
+                  onChange={(e) => setEditForm((p) => ({ ...p, slug: e.target.value }))}
+                  required
+                />
+              </div>
+              <div>
+                <label className="text-xs font-semibold text-foreground">
+                  Organization Type
+                </label>
+                <select
+                  className="mt-1 w-full rounded-md border border-border bg-surface px-3 py-2 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-primary"
+                  value={editForm.org_type}
+                  onChange={(e) =>
+                    setEditForm((p) => ({ ...p, org_type: e.target.value as OrgType }))
+                  }
+                >
+                  {ORG_TYPES.map((t) => (
+                    <option key={t.value} value={t.value}>
+                      {t.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div className="flex justify-end gap-2 pt-2">
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => setEditingOrg(null)}
+                  disabled={editLoading}
+                >
+                  Cancel
+                </Button>
+                <Button type="submit" variant="primary" disabled={editLoading}>
+                  {editLoading ? <Spinner size="sm" /> : 'Save Changes'}
+                </Button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
     </AppLayout>
   )
 }

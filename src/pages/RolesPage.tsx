@@ -1,6 +1,6 @@
 
 import { useState, useEffect, useMemo, useCallback } from 'react'
-import { Plus, Search, RefreshCw, AlertTriangle, X } from 'lucide-react'
+import { Plus, Search, RefreshCw, AlertTriangle, X, Lock } from 'lucide-react'
 import { AppLayout } from '@/layouts/AppLayout'
 import { Button } from '@/components/ui/Button'
 import { Input } from '@/components/ui/Input'
@@ -9,6 +9,7 @@ import { ConfirmDialog } from '@/components/ui/ConfirmDialog'
 import { Spinner } from '@/components/ui/Spinner'
 import { RolesTable } from '@/components/roles/RolesTable'
 import { RoleModal } from '@/components/roles/RoleModal'
+import { academyWorkspaceService } from '@/services/academy-workspace.service'
 import { roleService } from '@/services/role.service'
 import { getErrorMessage } from '@/lib/axios'
 import { getApiState, type ApiStateKind } from '@/lib/api-state'
@@ -20,8 +21,12 @@ import type { CeilingModule, Role, RoleRightGroup, RoleUserSummary } from '@/typ
 
 type RoleTab = 'all' | 'custom' | 'system'
 
-function isProtectedRole(role: Role) {
+function isSystemRole(role: Role) {
   return role.is_system || role.name === 'org_admin'
+}
+
+function isRoleLockedForOthers(role: Role) {
+  return role.is_locked ?? isSystemRole(role)
 }
 
 type RolesPageProps = {
@@ -35,17 +40,27 @@ export function RolesPage({ orgId, embedded = false }: RolesPageProps) {
 }
 
 function RolesPageContent({ orgId }: Pick<RolesPageProps, 'orgId'>) {
-  const { hasRight, user, subjects } = useAuth()
+  const { access, hasRight, user, subjects } = useAuth()
+  const isSuperAdmin = Boolean(access.heftin_admin)
   const platformMode = Boolean(orgId)
   const effectiveRights = user?.rights ?? []
-  const ceilingTier = platformMode ? 'full' : getCeilingTier(effectiveRights, { subjects })
+  const ceilingTier = platformMode || isSuperAdmin ? 'full' : getCeilingTier(effectiveRights, { subjects })
 
-  const canCreateRole = hasRight(platformMode ? RIGHTS.PLATFORM_ROLES_EDIT : RIGHTS.ROLES_CREATE)
-  const canEditRole = platformMode
+  const canCreateRole = isSuperAdmin || hasRight(platformMode ? RIGHTS.PLATFORM_ROLES_EDIT : RIGHTS.ROLES_CREATE)
+  const canEditRole = isSuperAdmin || (platformMode
     ? hasRight(RIGHTS.PLATFORM_ROLES_EDIT)
-    : hasRight(RIGHTS.ROLES_EDIT) && hasRight(RIGHTS.ROLES_MODULES_EDIT)
-  const canToggleStatus = hasRight(platformMode ? RIGHTS.PLATFORM_ROLES_EDIT : RIGHTS.ROLES_DEACTIVATE)
-  const canViewDetails = hasRight(platformMode ? RIGHTS.PLATFORM_ROLES_EDIT : RIGHTS.ROLES_VIEW)
+    : hasRight(RIGHTS.ROLES_EDIT) && hasRight(RIGHTS.ROLES_MODULES_EDIT))
+  const canToggleStatus = isSuperAdmin || hasRight(platformMode ? RIGHTS.PLATFORM_ROLES_EDIT : RIGHTS.ROLES_DEACTIVATE)
+  const canDeleteRole =
+    isSuperAdmin ||
+    hasRight(platformMode ? RIGHTS.PLATFORM_ROLES_EDIT : RIGHTS.ROLES_DELETE) ||
+    access.org_admin
+  const canViewDetails = isSuperAdmin || hasRight(platformMode ? RIGHTS.PLATFORM_ROLES_EDIT : RIGHTS.ROLES_VIEW)
+
+  const isRoleLockedForCurrentUser = useCallback(
+    (role: Role) => (isSuperAdmin ? false : isRoleLockedForOthers(role)),
+    [isSuperAdmin],
+  )
 
   const [ceilingModules, setCeilingModules] = useState<CeilingModule[]>([])
   const [roles, setRoles] = useState<Role[]>([])
@@ -60,8 +75,11 @@ function RolesPageContent({ orgId }: Pick<RolesPageProps, 'orgId'>) {
   const [editingRole, setEditingRole] = useState<Role | null>(null)
 
   const [pendingStatusRole, setPendingStatusRole] = useState<Role | null>(null)
+  const [pendingDeleteRole, setPendingDeleteRole] = useState<Role | null>(null)
+  const [isDeletingRole, setIsDeletingRole] = useState(false)
   const [statusError, setStatusError] = useState<string | null>(null)
   const [isUpdatingStatus, setIsUpdatingStatus] = useState(false)
+  const [lockingRoleId, setLockingRoleId] = useState<string | null>(null)
   const [detailsRole, setDetailsRole] = useState<Role | null>(null)
   const [detailsRights, setDetailsRights] = useState<RoleRightGroup[]>([])
   const [detailsUsers, setDetailsUsers] = useState<RoleUserSummary[]>([])
@@ -98,12 +116,12 @@ function RolesPageContent({ orgId }: Pick<RolesPageProps, 'orgId'>) {
     const query = searchQuery.trim().toLowerCase()
 
     return roles.filter((role) => {
-      const protectedRole = isProtectedRole(role)
+      const systemRole = isSystemRole(role)
 
       const matchesTab =
         activeTab === 'all' ||
-        (activeTab === 'custom' && !protectedRole) ||
-        (activeTab === 'system' && protectedRole)
+        (activeTab === 'custom' && !systemRole) ||
+        (activeTab === 'system' && systemRole)
 
       const matchesQuery =
         !query ||
@@ -128,7 +146,7 @@ function RolesPageContent({ orgId }: Pick<RolesPageProps, 'orgId'>) {
   }
 
   function handleOpenEdit(role: Role) {
-    if (!canEditRole || isProtectedRole(role)) return
+    if (!canEditRole || isRoleLockedForCurrentUser(role)) return
 
     setEditingRole(role)
     setIsModalOpen(true)
@@ -146,10 +164,40 @@ function RolesPageContent({ orgId }: Pick<RolesPageProps, 'orgId'>) {
 
       return [savedRole, ...previous]
     })
+    setDetailsRole((current) => (current?.id === savedRole.id ? savedRole : current))
+  }
+
+  async function handleToggleLock(role: Role) {
+    if (!isSuperAdmin) return
+
+    const nextLocked = !isRoleLockedForOthers(role)
+    setStatusError(null)
+    setLockingRoleId(role.id)
+
+    try {
+      await roleService.setRoleLocked(role.id, nextLocked, orgId, role.name)
+      setRoles((previous) =>
+        previous.map((item) =>
+          item.id === role.id ? { ...item, is_locked: nextLocked } : item,
+        ),
+      )
+      setDetailsRole((current) =>
+        current?.id === role.id ? { ...current, is_locked: nextLocked } : current,
+      )
+    } catch (err) {
+      setStatusError(
+        getErrorMessage(
+          err,
+          `Failed to ${nextLocked ? 'lock' : 'unlock'} role.`,
+        ),
+      )
+    } finally {
+      setLockingRoleId(null)
+    }
   }
 
   function handleRequestStatusChange(role: Role) {
-    if (!canToggleStatus || isProtectedRole(role)) return
+    if (!canToggleStatus || isRoleLockedForCurrentUser(role)) return
 
     setStatusError(null)
     setPendingStatusRole(role)
@@ -159,7 +207,7 @@ function RolesPageContent({ orgId }: Pick<RolesPageProps, 'orgId'>) {
     if (
       !pendingStatusRole ||
       !canToggleStatus ||
-      isProtectedRole(pendingStatusRole)
+      isRoleLockedForCurrentUser(pendingStatusRole)
     ) {
       setPendingStatusRole(null)
       return
@@ -190,6 +238,46 @@ function RolesPageContent({ orgId }: Pick<RolesPageProps, 'orgId'>) {
     }
   }
 
+  async function handleConfirmDeleteRole() {
+    if (
+      !pendingDeleteRole ||
+      !canDeleteRole ||
+      isSystemRole(pendingDeleteRole) ||
+      isRoleLockedForCurrentUser(pendingDeleteRole)
+    ) {
+      setPendingDeleteRole(null)
+      return
+    }
+
+    setStatusError(null)
+    setIsDeletingRole(true)
+    try {
+      await roleService.deleteRole(pendingDeleteRole.id, orgId)
+      setRoles((previous) =>
+        previous.filter((item) => item.id !== pendingDeleteRole.id),
+      )
+      academyWorkspaceService.logActivity({
+        actor: user?.full_name || 'Admin',
+        actorId: user?.id,
+        actorEmail: user?.email,
+        orgId: orgId || user?.organization?.id,
+        role: isSuperAdmin ? 'Super Admin' : 'Organization Admin',
+        action: 'Deleted role',
+        target: pendingDeleteRole.display_name,
+        category: 'access',
+      })
+      if (detailsRole?.id === pendingDeleteRole.id) {
+        setDetailsRole(null)
+      }
+      setPendingDeleteRole(null)
+    } catch (err) {
+      setStatusError(getErrorMessage(err, 'Failed to delete role.'))
+      setPendingDeleteRole(null)
+    } finally {
+      setIsDeletingRole(false)
+    }
+  }
+
   const loadRoleDetails = useCallback(async (role: Role) => {
     setDetailsRole(role)
     setDetailsState('loading')
@@ -212,10 +300,10 @@ function RolesPageContent({ orgId }: Pick<RolesPageProps, 'orgId'>) {
   }, [orgId])
 
   const customRoleCount = roles.filter(
-    (role) => !isProtectedRole(role),
+    (role) => !isSystemRole(role),
   ).length
 
-  const systemRoleCount = roles.filter(isProtectedRole).length
+  const systemRoleCount = roles.filter(isSystemRole).length
 
   return (
     <>
@@ -228,8 +316,9 @@ function RolesPageContent({ orgId }: Pick<RolesPageProps, 'orgId'>) {
             </h1>
 
             <p className="text-xs text-muted">
-              Create and manage organization roles using modules and access
-              levels from your organization's ceiling.
+              {isSuperAdmin
+                ? 'Full Super Admin control across all roles, modules, scopes, and feature locks for other roles.'
+                : "Create and manage organization roles using modules and access levels from your organization's ceiling."}
             </p>
           </div>
 
@@ -302,7 +391,7 @@ function RolesPageContent({ orgId }: Pick<RolesPageProps, 'orgId'>) {
         )}
 
         {statusError && (
-          <Alert variant="error" title="Role Status Update Rejected">
+          <Alert variant="error" title="Role Update Rejected">
             {statusError}
           </Alert>
         )}
@@ -377,11 +466,19 @@ function RolesPageContent({ orgId }: Pick<RolesPageProps, 'orgId'>) {
           <RolesTable
             roles={filteredRoles}
             ceilingRights={ceilingModules}
+            isSuperAdmin={isSuperAdmin}
             canEdit={canEditRole}
             canToggleStatus={canToggleStatus}
+            canDelete={canDeleteRole}
             canViewDetails={canViewDetails}
+            lockingRoleId={lockingRoleId}
             onEdit={handleOpenEdit}
+            onToggleLock={(role) => void handleToggleLock(role)}
             onToggleStatus={handleRequestStatusChange}
+            onDelete={(role) => {
+              setStatusError(null)
+              setPendingDeleteRole(role)
+            }}
             onViewDetails={(role) => void loadRoleDetails(role)}
           />
         )}
@@ -396,7 +493,7 @@ function RolesPageContent({ orgId }: Pick<RolesPageProps, 'orgId'>) {
           role={editingRole}
           ceilingRights={ceilingModules}
           orgId={orgId}
-          readOnlyScopes={platformMode}
+          readOnlyScopes={isSuperAdmin ? false : platformMode}
         />
 
         <ConfirmDialog
@@ -423,12 +520,39 @@ function RolesPageContent({ orgId }: Pick<RolesPageProps, 'orgId'>) {
           confirmVariant={pendingStatusRole?.is_active ? 'danger' : 'primary'}
         />
 
+        <ConfirmDialog
+          open={Boolean(pendingDeleteRole)}
+          onClose={() => {
+            if (!isDeletingRole) {
+              setPendingDeleteRole(null)
+            }
+          }}
+          onConfirm={() => void handleConfirmDeleteRole()}
+          title="Delete Role"
+          message={
+            pendingDeleteRole
+              ? `Permanently delete "${pendingDeleteRole.display_name}"? Users assigned to this role will become unassigned.`
+              : ''
+          }
+          confirmText="Delete Role"
+          confirmVariant="danger"
+          loading={isDeletingRole}
+        />
+
         {detailsRole && (
           <div className="fixed inset-0 z-50 flex justify-end bg-black/40" role="dialog" aria-modal="true" aria-labelledby="role-details-title">
             <aside className="flex h-full w-full max-w-lg flex-col border-l border-border bg-card shadow-2xl">
               <div className="flex items-start justify-between border-b border-border px-6 py-4">
                 <div>
-                  <h2 id="role-details-title" className="text-lg font-semibold text-foreground-strong">Role details</h2>
+                  <div className="flex items-center gap-2">
+                    <h2 id="role-details-title" className="text-lg font-semibold text-foreground-strong">Role details</h2>
+                    {isRoleLockedForOthers(detailsRole) && (
+                      <span className="inline-flex items-center gap-1 rounded-full border border-amber-200 bg-amber-50 px-2 py-0.5 text-[10px] font-semibold text-amber-800">
+                        <Lock size={10} />
+                        {isSuperAdmin ? 'Locked for others' : 'Locked'}
+                      </span>
+                    )}
+                  </div>
                   <p className="mt-0.5 text-xs text-muted">{detailsRole.display_name}</p>
                 </div>
                 <button
@@ -476,17 +600,28 @@ function RolesPageContent({ orgId }: Pick<RolesPageProps, 'orgId'>) {
                       <h3 className="text-sm font-semibold text-foreground-strong">Rights granted</h3>
                       {detailsRights.length === 0 ? (
                         <AsyncState state="empty" title="No rights granted" description="This role does not grant any rights." />
-                      ) : detailsRights.map((group) => (
-                        <div key={group.module.code} className="rounded-control border border-border bg-surface p-3">
-                          <p className="text-sm font-semibold text-foreground-strong">{group.module.display_name}</p>
-                          <p className="mt-0.5 text-xs text-muted">
-                            {group.level?.display_name ?? group.custom_module?.display_name ?? 'Custom access'}
-                          </p>
-                          <ul className="mt-2 space-y-1 text-sm text-foreground">
-                            {group.rights.map((right) => <li key={right.code}>{right.display_name}</li>)}
-                          </ul>
-                        </div>
-                      ))}
+                      ) : detailsRights.map((group) => {
+                        const isFeatureLocked = detailsRole.locked_modules?.includes(group.module.code) ?? false
+                        return (
+                          <div key={group.module.code} className="rounded-control border border-border bg-surface p-3">
+                            <div className="flex items-center justify-between gap-2">
+                              <p className="text-sm font-semibold text-foreground-strong">{group.module.display_name}</p>
+                              {isFeatureLocked && (
+                                <span className="inline-flex items-center gap-1 rounded-full border border-amber-200 bg-amber-50 px-2 py-0.5 text-[10px] font-semibold text-amber-800">
+                                  <Lock size={9} />
+                                  {isSuperAdmin ? 'Locked for others' : 'Locked by Super Admin'}
+                                </span>
+                              )}
+                            </div>
+                            <p className="mt-0.5 text-xs text-muted">
+                              {group.level?.display_name ?? group.custom_module?.display_name ?? 'Custom access'}
+                            </p>
+                            <ul className="mt-2 space-y-1 text-sm text-foreground">
+                              {group.rights.map((right) => <li key={right.code}>{right.display_name}</li>)}
+                            </ul>
+                          </div>
+                        )
+                      })}
                     </section>
 
                     <section className="space-y-3">

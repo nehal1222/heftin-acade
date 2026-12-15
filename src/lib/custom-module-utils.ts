@@ -29,6 +29,7 @@ export function getAvailableCustomModuleRights({
   isOrgAdmin,
   rightsSet,
 }: AvailableRightsOptions): RightOut[] {
+  const seen = new Set<string>()
   return rights.filter((right) => {
     if (right.module !== moduleCode) return false
     if (!right.is_active || right.is_platform) return false
@@ -41,8 +42,30 @@ export function getAvailableCustomModuleRights({
       return false
     }
 
+    if (seen.has(right.code)) return false
+    seen.add(right.code)
     return true
   })
+}
+
+export function sanitizeCustomModuleRights({
+  rights,
+  moduleCode,
+  selectedRights,
+  audience,
+  isOrgAdmin,
+  rightsSet,
+}: Omit<ValidateRightsOptions, 'isEdit'>): string[] {
+  const available = new Set(
+    getAvailableCustomModuleRights({
+      rights,
+      moduleCode,
+      audience,
+      isOrgAdmin,
+      rightsSet,
+    }).map((r) => r.code),
+  )
+  return Array.from(new Set(selectedRights.filter((code) => available.has(code))))
 }
 
 interface ValidateRightsOptions {
@@ -68,7 +91,8 @@ export function validateCustomModuleRights({
   reason?: string
   rights: string[]
 } {
-  if (selectedRights.length === 0) {
+  const uniqueSelected = Array.from(new Set(selectedRights))
+  if (uniqueSelected.length === 0) {
     return {
       valid: false,
       reason: 'Select at least one right for this custom module.',
@@ -89,21 +113,19 @@ export function validateCustomModuleRights({
         (right) =>
           isOrgAdmin ||
           rightsSet.has(right.code) ||
-          (isEdit && selectedRights.includes(right.code)),
+          (isEdit && uniqueSelected.includes(right.code)),
       )
       .map((right) => right.code),
   )
 
-  const payloadRights = selectedRights.filter((code) =>
-    validCodes.has(code),
-  )
+  const payloadRights = uniqueSelected.filter((code) => validCodes.has(code))
 
-  if (payloadRights.length !== selectedRights.length) {
+  if (payloadRights.length === 0) {
     return {
       valid: false,
       reason:
         'Some selected rights are no longer available. Please review your selection.',
-      rights: payloadRights,
+      rights: [],
     }
   }
 

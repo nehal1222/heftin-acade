@@ -1,10 +1,11 @@
-import { useCallback, useMemo, useState, type FormEvent } from 'react'
-import { CheckCircle2, Copy, Download, Eye, Plus, RotateCcw, Search, Trash2 } from 'lucide-react'
+import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react'
+import { Building2, CheckCircle2, Copy, Eye, FileDown, Plus, RotateCcw, Search, Trash2 } from 'lucide-react'
 import { AppLayout } from '@/layouts/AppLayout'
 import { Alert } from '@/components/ui/Alert'
 import { AsyncState } from '@/components/ui/AsyncState'
 import { Button } from '@/components/ui/Button'
 import { Card } from '@/components/ui/Card'
+import { ConfirmDialog } from '@/components/ui/ConfirmDialog'
 import { Dialog } from '@/components/ui/Dialog'
 import { FormField } from '@/components/ui/FormField'
 import { Input } from '@/components/ui/Input'
@@ -19,12 +20,15 @@ import {
 } from '@/components/ui/Table'
 import { MetricCard, StatusPill, WorkspaceHeader } from '@/components/dashboard/DashboardPrimitives'
 import { useAuth } from '@/contexts/useAuth'
+import { exportQuestionsToPdf } from '@/lib/pdf-export'
 import {
   academyWorkspaceService,
   type BankDifficulty,
   type BankQuestion,
   type BankQuestionType,
 } from '@/services/academy-workspace.service'
+import { organizationService } from '@/services/organization.service'
+import type { OrganizationOut } from '@/types/organization'
 
 const TEXTAREA_CLASS =
   'w-full resize-y rounded-md border border-border bg-surface-elevated px-3 py-2 text-sm text-foreground outline-none transition-colors focus:border-ring focus:ring-2 focus:ring-ring/20'
@@ -35,18 +39,27 @@ function optionLetter(index: number): string {
 
 export function QuestionBankPage() {
   const { user, access } = useAuth()
+  const isSuperAdmin = access.heftin_admin
+  const tenantOrgId = user?.organization?.id ?? 'heftin-academy-test-org'
+  const tenantOrgName =
+    user?.organization?.display_name || user?.organization?.name || 'Heftin Academy Test Organization'
+
   const [questions, setQuestions] = useState<BankQuestion[]>(() =>
     academyWorkspaceService.listQuestions(),
   )
+  const [orgs, setOrgs] = useState<OrganizationOut[]>([])
+  const [orgFilter, setOrgFilter] = useState<string>(() => (isSuperAdmin ? 'all' : tenantOrgId))
   const [search, setSearch] = useState('')
   const [typeFilter, setTypeFilter] = useState<'all' | BankQuestionType>('all')
   const [diffFilter, setDiffFilter] = useState<'all' | BankDifficulty>('all')
   const [subjectFilter, setSubjectFilter] = useState<string>('all')
   const [notice, setNotice] = useState<string | null>(null)
+  const [deletingQuestion, setDeletingQuestion] = useState<BankQuestion | null>(null)
 
   const [modalOpen, setModalOpen] = useState(false)
   const [previewQuestion, setPreviewQuestion] = useState<BankQuestion | null>(null)
   const [editingId, setEditingId] = useState<string | null>(null)
+  const [questionOrgId, setQuestionOrgId] = useState<string>(tenantOrgId)
   const [type, setType] = useState<BankQuestionType>('prelims_mcq')
   const [subject, setSubject] = useState('Indian Polity')
   const [topic, setTopic] = useState('')
@@ -58,6 +71,33 @@ export function QuestionBankPage() {
   const [modelAnswer, setModelAnswer] = useState('')
   const [formError, setFormError] = useState<string | null>(null)
 
+  useEffect(() => {
+    if (!isSuperAdmin) {
+      setOrgFilter(tenantOrgId)
+      return
+    }
+    organizationService
+      .listOrgs()
+      .then((list) => setOrgs(list))
+      .catch(() => setOrgs([]))
+  }, [isSuperAdmin, tenantOrgId])
+
+  const organizationOptions = useMemo(() => {
+    const map = new Map<string, string>()
+    orgs.forEach((o) => map.set(o.id, o.name))
+    questions.forEach((q) => {
+      if (q.orgId && !map.has(q.orgId)) {
+        map.set(q.orgId, q.orgName || q.orgId)
+      }
+    })
+    if (!map.has(tenantOrgId)) {
+      map.set(tenantOrgId, tenantOrgName)
+    }
+    return Array.from(map.entries())
+      .map(([id, name]) => ({ id, name }))
+      .sort((a, b) => a.name.localeCompare(b.name))
+  }, [orgs, questions, tenantOrgId, tenantOrgName])
+
   const handleCloseModal = useCallback(() => {
     setModalOpen(false)
   }, [])
@@ -66,17 +106,25 @@ export function QuestionBankPage() {
     setPreviewQuestion(null)
   }, [])
 
+  const orgScopedQuestions = useMemo(() => {
+    if (!isSuperAdmin) {
+      return questions.filter((item) => item.orgId === tenantOrgId)
+    }
+    if (orgFilter === 'all') return questions
+    return questions.filter((item) => item.orgId === orgFilter)
+  }, [questions, isSuperAdmin, orgFilter, tenantOrgId])
+
   const subjectOptions = useMemo(() => {
     const unique = new Set<string>()
-    questions.forEach((item) => {
+    orgScopedQuestions.forEach((item) => {
       if (item.subject.trim()) unique.add(item.subject.trim())
     })
     return Array.from(unique).sort((a, b) => a.localeCompare(b))
-  }, [questions])
+  }, [orgScopedQuestions])
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase()
-    return questions.filter((item) => {
+    return orgScopedQuestions.filter((item) => {
       if (typeFilter !== 'all' && item.type !== typeFilter) return false
       if (diffFilter !== 'all' && item.difficulty !== diffFilter) return false
       if (subjectFilter !== 'all' && item.subject !== subjectFilter) return false
@@ -84,46 +132,57 @@ export function QuestionBankPage() {
         !q ||
         item.prompt.toLowerCase().includes(q) ||
         item.subject.toLowerCase().includes(q) ||
-        item.topic.toLowerCase().includes(q)
+        item.topic.toLowerCase().includes(q) ||
+        item.orgName.toLowerCase().includes(q)
       )
     })
-  }, [questions, search, typeFilter, diffFilter, subjectFilter])
+  }, [orgScopedQuestions, search, typeFilter, diffFilter, subjectFilter])
 
   const stats = useMemo(() => {
-    const easy = questions.filter((q) => q.difficulty === 'easy').length
-    const medium = questions.filter((q) => q.difficulty === 'medium').length
-    const hard = questions.filter((q) => q.difficulty === 'hard').length
-    const totalMarks = questions.reduce((sum, q) => sum + q.marks, 0)
+    const easy = orgScopedQuestions.filter((q) => q.difficulty === 'easy').length
+    const medium = orgScopedQuestions.filter((q) => q.difficulty === 'medium').length
+    const hard = orgScopedQuestions.filter((q) => q.difficulty === 'hard').length
+    const totalMarks = orgScopedQuestions.reduce((sum, q) => sum + q.marks, 0)
     return { easy, medium, hard, totalMarks }
-  }, [questions])
+  }, [orgScopedQuestions])
 
   const hasActiveFilters =
     search.trim().length > 0 ||
     typeFilter !== 'all' ||
     diffFilter !== 'all' ||
-    subjectFilter !== 'all'
+    subjectFilter !== 'all' ||
+    (isSuperAdmin && orgFilter !== 'all')
 
   function resetFilters() {
     setSearch('')
     setTypeFilter('all')
     setDiffFilter('all')
     setSubjectFilter('all')
+    if (isSuperAdmin) {
+      setOrgFilter('all')
+    }
   }
 
-  function handleExportJson() {
-    const payload = JSON.stringify(filtered, null, 2)
-    const blob = new Blob([payload], { type: 'application/json' })
-    const url = URL.createObjectURL(blob)
-    const link = document.createElement('a')
-    link.href = url
-    link.download = `heftin-question-bank-${filtered.length}.json`
-    link.click()
-    URL.revokeObjectURL(url)
-    setNotice(`Exported ${filtered.length} question${filtered.length === 1 ? '' : 's'} as JSON.`)
+  function handleExportPdf() {
+    const selectedOrgLabel =
+      !isSuperAdmin
+        ? tenantOrgName
+        : orgFilter === 'all'
+          ? 'All Organizations'
+          : organizationOptions.find((o) => o.id === orgFilter)?.name ?? orgFilter
+
+    exportQuestionsToPdf(filtered, {
+      title: 'Heftin Academy — Question Bank',
+      organizationLabel: selectedOrgLabel,
+    })
+    setNotice(
+      `Opened print-ready PDF view for ${filtered.length} question${filtered.length === 1 ? '' : 's'} (${selectedOrgLabel}).`,
+    )
   }
 
   function openCreate() {
     setEditingId(null)
+    setQuestionOrgId(isSuperAdmin && orgFilter !== 'all' ? orgFilter : tenantOrgId)
     setType('prelims_mcq')
     setSubject('Indian Polity')
     setTopic('')
@@ -139,6 +198,7 @@ export function QuestionBankPage() {
 
   function openEdit(item: BankQuestion) {
     setEditingId(item.id)
+    setQuestionOrgId(item.orgId || tenantOrgId)
     setType(item.type)
     setSubject(item.subject)
     setTopic(item.topic)
@@ -161,6 +221,23 @@ export function QuestionBankPage() {
     }
     setQuestions(academyWorkspaceService.saveQuestion(cloned))
     setNotice('Question duplicated.')
+  }
+
+  function handleConfirmDelete() {
+    if (!deletingQuestion) return
+    setQuestions(academyWorkspaceService.deleteQuestion(deletingQuestion.id))
+    academyWorkspaceService.logActivity({
+      actor: user?.full_name || 'User',
+      actorId: user?.id,
+      actorEmail: user?.email,
+      orgId: deletingQuestion.orgId,
+      role: user?.role?.display_name || (access.heftin_admin ? 'Super Admin' : 'Staff'),
+      action: 'Deleted bank question',
+      target: `${deletingQuestion.subject} — ${deletingQuestion.topic}`,
+      category: 'exams',
+    })
+    setDeletingQuestion(null)
+    setNotice('Question removed from Question Bank.')
   }
 
   function handleRemoveOption(index: number) {
@@ -217,8 +294,14 @@ export function QuestionBankPage() {
       )
     }
 
+    const resolvedOrgId = isSuperAdmin ? questionOrgId || tenantOrgId : tenantOrgId
+    const resolvedOrgName =
+      organizationOptions.find((o) => o.id === resolvedOrgId)?.name ?? tenantOrgName
+
     const saved: BankQuestion = {
       id: editingId ?? `qb-${Date.now()}`,
+      orgId: resolvedOrgId,
+      orgName: resolvedOrgName,
       type,
       subject: subject.trim(),
       topic: topic.trim() || 'General',
@@ -234,9 +317,12 @@ export function QuestionBankPage() {
     setQuestions(academyWorkspaceService.saveQuestion(saved))
     academyWorkspaceService.logActivity({
       actor: user?.full_name || 'User',
+      actorId: user?.id,
+      actorEmail: user?.email,
+      orgId: saved.orgId,
       role: user?.role?.display_name || (access.heftin_admin ? 'Super Admin' : 'Staff'),
       action: editingId ? 'Edited bank question' : 'Added bank question',
-      target: `${saved.subject} — ${saved.topic}`,
+      target: `${saved.subject} — ${saved.topic} (${saved.orgName})`,
       category: 'exams',
     })
     setModalOpen(false)
@@ -249,11 +335,21 @@ export function QuestionBankPage() {
         <WorkspaceHeader
           initials="QB"
           title="Question Bank"
-          subtitle="Author unlimited-length Prelims MCQs and Mains descriptive prompts tagged by subject and difficulty."
+          subtitle={
+            isSuperAdmin
+              ? 'Manage organization-wise Prelims MCQs and Mains descriptive prompts, and export formatted PDF sheets.'
+              : `Author and export PDF question sets for ${tenantOrgName}.`
+          }
           meta={[
-            { label: 'Total questions', value: questions.length },
-            { label: 'Prelims MCQs', value: questions.filter((q) => q.type === 'prelims_mcq').length },
-            { label: 'Mains prompts', value: questions.filter((q) => q.type === 'mains_descriptive').length },
+            { label: 'Total questions', value: orgScopedQuestions.length },
+            {
+              label: 'Prelims MCQs',
+              value: orgScopedQuestions.filter((q) => q.type === 'prelims_mcq').length,
+            },
+            {
+              label: 'Mains prompts',
+              value: orgScopedQuestions.filter((q) => q.type === 'mains_descriptive').length,
+            },
             { label: 'Subjects', value: subjectOptions.length },
           ]}
           actions={
@@ -262,11 +358,11 @@ export function QuestionBankPage() {
                 type="button"
                 variant="outline"
                 size="sm"
-                onClick={handleExportJson}
+                onClick={handleExportPdf}
                 disabled={filtered.length === 0}
               >
-                <Download size={14} className="mr-1.5" />
-                Export JSON
+                <FileDown size={14} className="mr-1.5" />
+                Export PDF
               </Button>
               <Button type="button" size="sm" onClick={openCreate}>
                 <Plus size={14} className="mr-1.5" />
@@ -276,7 +372,11 @@ export function QuestionBankPage() {
           }
         />
 
-        {notice && <Alert variant="success">{notice}</Alert>}
+        {notice && (
+          <Alert variant="success" onDismiss={() => setNotice(null)}>
+            {notice}
+          </Alert>
+        )}
 
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
           <MetricCard
@@ -313,6 +413,25 @@ export function QuestionBankPage() {
                 className="h-9 pl-8 text-xs"
               />
             </div>
+
+            {isSuperAdmin && (
+              <Select
+                aria-label="Filter by organization"
+                value={orgFilter}
+                onChange={(e) => {
+                  setOrgFilter(e.target.value)
+                  setSubjectFilter('all')
+                }}
+                className="h-9 w-56 text-xs"
+              >
+                <option value="all">All organizations</option>
+                {organizationOptions.map((org) => (
+                  <option key={org.id} value={org.id}>
+                    {org.name}
+                  </option>
+                ))}
+              </Select>
+            )}
 
             <Select
               aria-label="Filter by subject"
@@ -382,6 +501,7 @@ export function QuestionBankPage() {
               <TableHeader>
                 <TableRow>
                   <TableHead>Question</TableHead>
+                  {isSuperAdmin && <TableHead>Organization</TableHead>}
                   <TableHead>Type</TableHead>
                   <TableHead>Difficulty</TableHead>
                   <TableHead>Marks</TableHead>
@@ -400,6 +520,14 @@ export function QuestionBankPage() {
                         {item.type === 'prelims_mcq' ? ` · ${item.options.length} options` : ''}
                       </p>
                     </TableCell>
+                    {isSuperAdmin && (
+                      <TableCell className="text-xs text-muted">
+                        <span className="inline-flex items-center gap-1 rounded border border-border bg-surface px-2 py-0.5 font-medium text-foreground">
+                          <Building2 size={11} className="text-primary" />
+                          {item.orgName}
+                        </span>
+                      </TableCell>
+                    )}
                     <TableCell className="text-xs">
                       {item.type === 'prelims_mcq' ? 'Prelims MCQ' : 'Mains'}
                     </TableCell>
@@ -448,10 +576,7 @@ export function QuestionBankPage() {
                           size="sm"
                           title="Delete question"
                           aria-label="Delete question"
-                          onClick={() => {
-                            setQuestions(academyWorkspaceService.deleteQuestion(item.id))
-                            setNotice('Question removed.')
-                          }}
+                          onClick={() => setDeletingQuestion(item)}
                         >
                           <Trash2 size={14} className="text-danger" />
                         </Button>
@@ -491,6 +616,11 @@ export function QuestionBankPage() {
               <span className="rounded-full border border-border bg-surface px-2.5 py-0.5 font-medium text-foreground">
                 {previewQuestion.subject} · {previewQuestion.topic}
               </span>
+              {previewQuestion.orgName && (
+                <span className="rounded-full border border-border bg-surface px-2.5 py-0.5 text-muted">
+                  {previewQuestion.orgName}
+                </span>
+              )}
               <span className="ml-auto font-mono text-muted">
                 {previewQuestion.marks} marks
               </span>
@@ -572,6 +702,23 @@ export function QuestionBankPage() {
       >
         <form onSubmit={handleSave} className="space-y-4">
           {formError && <Alert variant="error">{formError}</Alert>}
+
+          {isSuperAdmin && (
+            <FormField label="Organization *" htmlFor="qb-org">
+              <Select
+                id="qb-org"
+                value={questionOrgId}
+                onChange={(e) => setQuestionOrgId(e.target.value)}
+                required
+              >
+                {organizationOptions.map((org) => (
+                  <option key={org.id} value={org.id}>
+                    {org.name}
+                  </option>
+                ))}
+              </Select>
+            </FormField>
+          )}
 
           <div className="grid gap-3 sm:grid-cols-3">
             <FormField label="Type" htmlFor="qb-type">
@@ -763,6 +910,20 @@ export function QuestionBankPage() {
           </div>
         </form>
       </Dialog>
+
+      <ConfirmDialog
+        open={Boolean(deletingQuestion)}
+        onClose={() => setDeletingQuestion(null)}
+        onConfirm={handleConfirmDelete}
+        title="Delete question?"
+        message={
+          deletingQuestion
+            ? `Permanently remove "${deletingQuestion.subject} — ${deletingQuestion.topic}" from the question bank?`
+            : ''
+        }
+        confirmText="Delete question"
+        confirmVariant="danger"
+      />
     </AppLayout>
   )
 }

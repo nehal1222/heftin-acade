@@ -15,6 +15,7 @@ import type {
   UpdateRolePayload,
 } from '@/types/roles'
 import { listAll } from '@/lib/pagination'
+import { hydrateRoleWithLockPolicy, saveRoleLockPolicy } from '@/lib/role-locks'
 import { roleBasePath } from '@/lib/service-paths'
 
 type RoleModulesResponse = {
@@ -66,10 +67,10 @@ export const roleService = {
   async getRole(id: string, orgId?: string): Promise<Role> {
     if (developmentAuthService.shouldUseLocalStore(getAccessToken())) {
       const mock = await import('./dev/role.mock')
-      return mock.getRole(id)
+      return hydrateRoleWithLockPolicy(await mock.getRole(id), orgId)
     }
     const { data } = await api.get<unknown>(`${roleBasePath(orgId)}/${id}`)
-    return unwrapData<Role>(data)
+    return hydrateRoleWithLockPolicy(unwrapData<Role>(data), orgId)
   },
 
   async getOrganizationCeiling(orgId?: string): Promise<CeilingModule[]> {
@@ -94,10 +95,11 @@ export const roleService = {
   async getRoles(orgId?: string): Promise<Role[]> {
     if (developmentAuthService.shouldUseLocalStore(getAccessToken())) {
       const mock = await import('./dev/role.mock')
-      return mock.getRoles()
+      const roles = await mock.getRoles()
+      return roles.map((role) => hydrateRoleWithLockPolicy(role, orgId))
     }
 
-    return listAll(async (skip, limit) => {
+    const roles = await listAll(async (skip, limit) => {
       const { data } = await api.get<unknown>(
         `${roleBasePath(orgId)}${orgId ? '' : '/'}`,
         { params: { skip, limit } },
@@ -113,6 +115,8 @@ export const roleService = {
           : items.length
       return { items, total }
     })
+
+    return roles.map((role) => hydrateRoleWithLockPolicy(role, orgId))
   },
 
   async getRoleRights(id: string, orgId?: string): Promise<RoleRightsResponse> {
@@ -159,14 +163,42 @@ export const roleService = {
   async createRole(payload: CreateRolePayload, orgId?: string): Promise<Role> {
     if (developmentAuthService.shouldUseLocalStore(getAccessToken())) {
       const mock = await import('./dev/role.mock')
-      return mock.createRole(payload)
+      const created = await mock.createRole(payload)
+      saveRoleLockPolicy(
+        created.id,
+        {
+          is_locked: payload.is_locked ?? false,
+          locked_modules: payload.locked_modules ?? [],
+        },
+        { orgId, roleName: created.name },
+      )
+      return hydrateRoleWithLockPolicy(created, orgId)
     }
 
+    const apiBody = {
+      name: payload.name,
+      display_name: payload.display_name,
+      description: payload.description,
+      audience: payload.audience,
+      modules: payload.modules,
+      scopes: payload.scopes,
+    }
     const { data } = await api.post<unknown>(
       `${roleBasePath(orgId)}${orgId ? '' : '/'}`,
-      payload,
+      apiBody,
     )
-    return unwrapData<Role>(data)
+    const created = unwrapData<Role>(data)
+    if (payload.is_locked !== undefined || payload.locked_modules !== undefined) {
+      saveRoleLockPolicy(
+        created.id,
+        {
+          is_locked: payload.is_locked ?? false,
+          locked_modules: payload.locked_modules ?? [],
+        },
+        { orgId, roleName: created.name },
+      )
+    }
+    return hydrateRoleWithLockPolicy(created, orgId)
   },
 
   async updateRole(
@@ -176,15 +208,37 @@ export const roleService = {
   ): Promise<Role> {
     if (developmentAuthService.shouldUseLocalStore(getAccessToken())) {
       const mock = await import('./dev/role.mock')
-      return mock.updateRole(id, payload)
+      const updated = await mock.updateRole(id, payload)
+      if (payload.is_locked !== undefined || payload.locked_modules !== undefined) {
+        saveRoleLockPolicy(
+          id,
+          {
+            ...(payload.is_locked !== undefined ? { is_locked: payload.is_locked } : {}),
+            ...(payload.locked_modules !== undefined ? { locked_modules: payload.locked_modules } : {}),
+          },
+          { orgId, roleName: updated.name },
+        )
+      }
+      return hydrateRoleWithLockPolicy(updated, orgId)
     }
 
-    const body: UpdateRolePayload = {
+    const body = {
       display_name: payload.display_name,
       description: payload.description,
     }
     const { data } = await api.put<unknown>(`${roleBasePath(orgId)}/${id}`, body)
-    return unwrapData<Role>(data)
+    const updated = unwrapData<Role>(data)
+    if (payload.is_locked !== undefined || payload.locked_modules !== undefined) {
+      saveRoleLockPolicy(
+        id,
+        {
+          ...(payload.is_locked !== undefined ? { is_locked: payload.is_locked } : {}),
+          ...(payload.locked_modules !== undefined ? { locked_modules: payload.locked_modules } : {}),
+        },
+        { orgId, roleName: updated.name ?? payload.name },
+      )
+    }
+    return hydrateRoleWithLockPolicy(updated, orgId)
   },
 
   async updateRoleModules(
@@ -244,5 +298,47 @@ export const roleService = {
     }
 
     await api.patch(`${roleBasePath(orgId)}/${id}/deactivate`)
+  },
+
+  async setRoleLocked(
+    id: string,
+    isLocked: boolean,
+    orgId?: string,
+    roleName?: string,
+  ): Promise<void> {
+    let resolvedName = roleName
+    if (developmentAuthService.shouldUseLocalStore(getAccessToken())) {
+      const mock = await import('./dev/role.mock')
+      const updated = await mock.setRoleLocked(id, isLocked)
+      resolvedName = resolvedName ?? updated?.name
+    }
+    saveRoleLockPolicy(id, { is_locked: isLocked }, { orgId, roleName: resolvedName })
+  },
+
+  async updateRoleLockedModules(
+    id: string,
+    lockedModules: string[],
+    orgId?: string,
+    roleName?: string,
+  ): Promise<string[]> {
+    const unique = Array.from(new Set(lockedModules))
+    let resolvedName = roleName
+    if (developmentAuthService.shouldUseLocalStore(getAccessToken())) {
+      const mock = await import('./dev/role.mock')
+      const role = await mock.getRole(id).catch(() => null)
+      resolvedName = resolvedName ?? role?.name
+      await mock.updateRoleLockedModules(id, unique)
+    }
+    saveRoleLockPolicy(id, { locked_modules: unique }, { orgId, roleName: resolvedName })
+    return unique
+  },
+
+  async deleteRole(id: string, orgId?: string): Promise<void> {
+    if (developmentAuthService.shouldUseLocalStore(getAccessToken())) {
+      const mock = await import('./dev/role.mock')
+      return mock.deleteRole(id)
+    }
+
+    await api.delete(`${roleBasePath(orgId)}/${id}`)
   },
 }

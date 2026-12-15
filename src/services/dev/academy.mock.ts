@@ -20,6 +20,7 @@ import type {
   CeilingIn,
   CeilingOut,
   OrgCreate,
+  OrgUpdate,
   OrganizationOut,
 } from '@/types/organization'
 import type {
@@ -73,12 +74,20 @@ const DEFAULT_CATALOG_MODULES: ModuleOut[] = [
     subject_bound: true,
     sort_order: 1,
     is_active: true,
+    audience_policy: 'both',
     levels: [
       {
         code: 'learner',
         display_name: 'Learner',
         rank: 1,
         audience: 'student',
+        adds: [{ code: 'physics.view', display_name: 'View Physics content' }],
+      },
+      {
+        code: 'reviewer',
+        display_name: 'Reviewer (View Only)',
+        rank: 1,
+        audience: 'staff',
         adds: [{ code: 'physics.view', display_name: 'View Physics content' }],
       },
       {
@@ -98,12 +107,20 @@ const DEFAULT_CATALOG_MODULES: ModuleOut[] = [
     subject_bound: true,
     sort_order: 2,
     is_active: true,
+    audience_policy: 'both',
     levels: [
       {
         code: 'learner',
         display_name: 'Learner',
         rank: 1,
         audience: 'student',
+        adds: [{ code: 'chemistry.view', display_name: 'View Chemistry content' }],
+      },
+      {
+        code: 'reviewer',
+        display_name: 'Reviewer (View Only)',
+        rank: 1,
+        audience: 'staff',
         adds: [{ code: 'chemistry.view', display_name: 'View Chemistry content' }],
       },
       {
@@ -123,12 +140,20 @@ const DEFAULT_CATALOG_MODULES: ModuleOut[] = [
     subject_bound: true,
     sort_order: 3,
     is_active: true,
+    audience_policy: 'both',
     levels: [
       {
         code: 'learner',
         display_name: 'Learner',
         rank: 1,
         audience: 'student',
+        adds: [{ code: 'mathematics.view', display_name: 'View Mathematics content' }],
+      },
+      {
+        code: 'reviewer',
+        display_name: 'Reviewer (View Only)',
+        rank: 1,
+        audience: 'staff',
         adds: [{ code: 'mathematics.view', display_name: 'View Mathematics content' }],
       },
       {
@@ -148,12 +173,20 @@ const DEFAULT_CATALOG_MODULES: ModuleOut[] = [
     subject_bound: true,
     sort_order: 4,
     is_active: true,
+    audience_policy: 'both',
     levels: [
       {
         code: 'learner',
         display_name: 'Learner',
         rank: 1,
         audience: 'student',
+        adds: [{ code: 'biology.view', display_name: 'View Biology content' }],
+      },
+      {
+        code: 'reviewer',
+        display_name: 'Reviewer (View Only)',
+        rank: 1,
+        audience: 'staff',
         adds: [{ code: 'biology.view', display_name: 'View Biology content' }],
       },
       {
@@ -173,6 +206,7 @@ const DEFAULT_CATALOG_MODULES: ModuleOut[] = [
     subject_bound: false,
     sort_order: 10,
     is_active: true,
+    audience_policy: 'both',
     levels: [
       {
         code: 'view',
@@ -180,6 +214,13 @@ const DEFAULT_CATALOG_MODULES: ModuleOut[] = [
         rank: 1,
         audience: 'student',
         adds: [{ code: 'tests.view', display_name: 'View & attempt tests' }],
+      },
+      {
+        code: 'staff_view',
+        display_name: 'View & Proctoring',
+        rank: 1,
+        audience: 'staff',
+        adds: [{ code: 'tests.view', display_name: 'View tests & submissions' }],
       },
       {
         code: 'schedule',
@@ -205,12 +246,20 @@ const DEFAULT_CATALOG_MODULES: ModuleOut[] = [
     subject_bound: false,
     sort_order: 11,
     is_active: true,
+    audience_policy: 'both',
     levels: [
       {
         code: 'view',
         display_name: 'Read Materials',
         rank: 1,
         audience: 'student',
+        adds: [{ code: 'material.view', display_name: 'View study material' }],
+      },
+      {
+        code: 'staff_view',
+        display_name: 'Review Materials',
+        rank: 1,
+        audience: 'staff',
         adds: [{ code: 'material.view', display_name: 'View study material' }],
       },
       {
@@ -226,17 +275,32 @@ const DEFAULT_CATALOG_MODULES: ModuleOut[] = [
     code: 'attendance',
     kind: 'capability',
     display_name: 'Attendance',
-    description: 'Cohort attendance tracking and participation insights.',
+    description: 'Cohort attendance tracking, daily roll-call marking, and student profile records.',
     subject_bound: false,
     sort_order: 12,
     is_active: true,
+    audience_policy: 'both',
     levels: [
+      {
+        code: 'self',
+        display_name: 'View Own Attendance',
+        rank: 1,
+        audience: 'student',
+        adds: [{ code: 'attendance.view_self', display_name: 'View own attendance record' }],
+      },
       {
         code: 'view',
         display_name: 'View Attendance',
         rank: 1,
         audience: 'staff',
         adds: [{ code: 'attendance.view', display_name: 'View attendance logs' }],
+      },
+      {
+        code: 'mark',
+        display_name: 'Mark & Manage Attendance',
+        rank: 2,
+        audience: 'staff',
+        adds: [{ code: 'attendance.mark', display_name: 'Mark & update cohort attendance' }],
       },
     ],
   },
@@ -248,6 +312,7 @@ const DEFAULT_CATALOG_MODULES: ModuleOut[] = [
     subject_bound: false,
     sort_order: 20,
     is_active: true,
+    audience_policy: 'staff_only',
     levels: [
       {
         code: 'view',
@@ -265,6 +330,7 @@ const DEFAULT_CATALOG_MODULES: ModuleOut[] = [
           { code: 'departments.create', display_name: 'Create departments' },
           { code: 'departments.edit', display_name: 'Edit departments' },
           { code: 'departments.deactivate', display_name: 'Deactivate departments' },
+          { code: 'departments.delete', display_name: 'Delete departments' },
         ],
       },
     ],
@@ -277,6 +343,7 @@ const DEFAULT_CATALOG_MODULES: ModuleOut[] = [
     subject_bound: false,
     sort_order: 21,
     is_active: true,
+    audience_policy: 'staff_only',
     levels: [
       {
         code: 'view',
@@ -294,6 +361,7 @@ const DEFAULT_CATALOG_MODULES: ModuleOut[] = [
           { code: 'batches.create', display_name: 'Create batches' },
           { code: 'batches.edit', display_name: 'Edit batches' },
           { code: 'batches.deactivate', display_name: 'Deactivate batches' },
+          { code: 'batches.delete', display_name: 'Delete batches' },
         ],
       },
     ],
@@ -306,6 +374,7 @@ const DEFAULT_CATALOG_MODULES: ModuleOut[] = [
     subject_bound: false,
     sort_order: 22,
     is_active: true,
+    audience_policy: 'staff_only',
     levels: [
       {
         code: 'view',
@@ -323,6 +392,7 @@ const DEFAULT_CATALOG_MODULES: ModuleOut[] = [
           { code: 'users.create', display_name: 'Create users' },
           { code: 'users.edit', display_name: 'Edit users' },
           { code: 'users.deactivate', display_name: 'Activate / deactivate users' },
+          { code: 'users.delete', display_name: 'Delete users' },
           { code: 'users.reset_password', display_name: 'Reset user passwords' },
         ],
       },
@@ -336,6 +406,7 @@ const DEFAULT_CATALOG_MODULES: ModuleOut[] = [
     subject_bound: false,
     sort_order: 23,
     is_active: true,
+    audience_policy: 'staff_only',
     levels: [
       {
         code: 'view',
@@ -355,6 +426,7 @@ const DEFAULT_CATALOG_MODULES: ModuleOut[] = [
           { code: 'roles.modules.edit', display_name: 'Edit role modules' },
           { code: 'roles.assign', display_name: 'Assign roles to users' },
           { code: 'roles.deactivate', display_name: 'Deactivate roles' },
+          { code: 'roles.delete', display_name: 'Delete roles' },
         ],
       },
     ],
@@ -367,6 +439,7 @@ const DEFAULT_CATALOG_MODULES: ModuleOut[] = [
     subject_bound: false,
     sort_order: 24,
     is_active: true,
+    audience_policy: 'staff_only',
     levels: [
       {
         code: 'view',
@@ -383,6 +456,7 @@ const DEFAULT_CATALOG_MODULES: ModuleOut[] = [
         adds: [
           { code: 'custom_modules.create', display_name: 'Create custom modules' },
           { code: 'custom_modules.edit', display_name: 'Edit custom modules' },
+          { code: 'custom_modules.delete', display_name: 'Delete custom modules' },
           {
             code: 'custom_modules.approve_additions',
             display_name: 'Approve pending rights additions',
@@ -395,10 +469,11 @@ const DEFAULT_CATALOG_MODULES: ModuleOut[] = [
     code: 'module_requests',
     kind: 'capability',
     display_name: 'Module Requests',
-    description: 'Academy ceiling expansion requests and platform approvals.',
+    description: 'Academy ceiling expansion requests submitted by Org Admins for Super Admin approval.',
     subject_bound: false,
     sort_order: 25,
     is_active: true,
+    audience_policy: 'staff_only',
     levels: [
       {
         code: 'request',
@@ -417,6 +492,7 @@ const DEFAULT_CATALOG_MODULES: ModuleOut[] = [
     subject_bound: false,
     sort_order: 26,
     is_active: true,
+    audience_policy: 'staff_only',
     levels: [
       {
         code: 'view',
@@ -576,6 +652,8 @@ const DEFAULT_ROLES: Role[] = [
     audience: 'staff',
     is_system: true,
     is_active: true,
+    is_locked: true,
+    locked_modules: [],
     modules: [
       { module: 'users', level: 'manage', custom_module_id: null },
       { module: 'roles', level: 'manage', custom_module_id: null },
@@ -583,7 +661,10 @@ const DEFAULT_ROLES: Role[] = [
       { module: 'batches', level: 'manage', custom_module_id: null },
       { module: 'tests', level: 'publish', custom_module_id: null },
       { module: 'material', level: 'edit', custom_module_id: null },
+      { module: 'attendance', level: 'mark', custom_module_id: null },
       { module: 'custom_modules', level: 'manage', custom_module_id: null },
+      { module: 'module_requests', level: 'request', custom_module_id: null },
+      { module: 'audit_logs', level: 'view', custom_module_id: null },
     ],
     scopes: [],
     user_count: 2,
@@ -594,13 +675,16 @@ const DEFAULT_ROLES: Role[] = [
     id: 'role-faculty',
     name: 'faculty',
     display_name: 'Faculty Evaluator',
-    description: 'Authors Prelims/Mains tests, grades answer scripts, and curates materials.',
+    description: 'Authors Prelims/Mains tests, grades answer scripts, marks attendance, and curates materials.',
     audience: 'staff',
     is_system: false,
     is_active: true,
+    is_locked: false,
+    locked_modules: [],
     modules: [
       { module: 'tests', level: 'publish', custom_module_id: null },
       { module: 'material', level: 'edit', custom_module_id: null },
+      { module: 'attendance', level: 'mark', custom_module_id: null },
       { module: 'batches', level: 'view', custom_module_id: null },
       { module: 'departments', level: 'view', custom_module_id: null },
     ],
@@ -617,6 +701,8 @@ const DEFAULT_ROLES: Role[] = [
     audience: 'staff',
     is_system: false,
     is_active: true,
+    is_locked: false,
+    locked_modules: [],
     modules: [
       { module: 'tests', level: 'schedule', custom_module_id: null },
       { module: 'batches', level: 'view', custom_module_id: null },
@@ -630,13 +716,16 @@ const DEFAULT_ROLES: Role[] = [
     id: 'role-student',
     name: 'student',
     display_name: 'Student',
-    description: 'Standard enrolled learner with access to tests and study materials.',
+    description: 'Standard enrolled learner with access to tests, study materials, and personal attendance.',
     audience: 'student',
     is_system: true,
     is_active: true,
+    is_locked: true,
+    locked_modules: [],
     modules: [
       { module: 'tests', level: 'view', custom_module_id: null },
       { module: 'material', level: 'view', custom_module_id: null },
+      { module: 'attendance', level: 'self', custom_module_id: null },
     ],
     scopes: [{ type: 'batch', id: 'batch-2026-a', name: 'Prelims & Mains 2026 — Batch A' }],
     user_count: 4,
@@ -880,7 +969,41 @@ function buildCeilingOut(orgId: string): CeilingOut {
 export const devAcademyMock = {
   // ---- Catalog ----
   listCatalogModules(): ModuleOut[] {
+    try {
+      const customRaw = localStorage.getItem('heftin_editable_catalog_v1')
+      if (customRaw) {
+        const parsed = JSON.parse(customRaw) as ModuleOut[]
+        if (Array.isArray(parsed) && parsed.length > 0) {
+          // Ensure every default module's latest levels/policies exist if missing
+          const byCode = new Map(parsed.map((m) => [m.code, m]))
+          const merged = DEFAULT_CATALOG_MODULES.map((def) => {
+            const override = byCode.get(def.code)
+            if (!override) return def
+            return {
+              ...def,
+              ...override,
+              levels: override.levels?.length ? override.levels : def.levels,
+              audience_policy: override.audience_policy ?? def.audience_policy,
+            }
+          })
+          const extra = parsed.filter((m) => !DEFAULT_CATALOG_MODULES.some((d) => d.code === m.code))
+          return [...merged, ...extra]
+        }
+      }
+    } catch {
+      // Fall back to default catalog
+    }
     return readStore<ModuleOut[]>('catalog_modules', DEFAULT_CATALOG_MODULES)
+  },
+
+  saveCatalogModules(modules: ModuleOut[]): ModuleOut[] {
+    writeStore('catalog_modules', modules)
+    try {
+      localStorage.setItem('heftin_editable_catalog_v1', JSON.stringify(modules))
+    } catch {
+      // Ignore storage quota errors
+    }
+    return modules
   },
 
   listCatalogRights(params?: CatalogFilterParams): RightOut[] {
@@ -954,9 +1077,44 @@ export const devAcademyMock = {
         updated_at: now,
       }
       writeStore('users', [adminUser, ...users])
+      if (payload.org_admin.password) {
+        try {
+          const raw = localStorage.getItem('heftin_password_overrides_v1')
+          const map = raw ? (JSON.parse(raw) as Record<string, string>) : {}
+          map[adminUser.email.toLowerCase()] = payload.org_admin.password
+          map[adminUser.id.toLowerCase()] = payload.org_admin.password
+          localStorage.setItem('heftin_password_overrides_v1', JSON.stringify(map))
+        } catch {
+          // Ignore storage errors
+        }
+      }
     }
 
     return created
+  },
+
+  updateOrg(orgId: string, payload: OrgUpdate): OrganizationOut {
+    const orgs = readStore<OrganizationOut[]>('orgs', DEFAULT_ORGS)
+    const now = new Date().toISOString()
+    let updatedOrg: OrganizationOut | undefined
+    const next = orgs.map((org) => {
+      if (org.id !== orgId) return org
+      updatedOrg = {
+        ...org,
+        name: payload.name.trim(),
+        slug: payload.slug.trim(),
+        org_type: payload.org_type,
+        updated_at: now,
+      }
+      return updatedOrg
+    })
+    writeStore('orgs', next)
+    return updatedOrg ?? next[0]
+  },
+
+  deleteOrg(orgId: string): void {
+    const orgs = readStore<OrganizationOut[]>('orgs', DEFAULT_ORGS)
+    writeStore('orgs', orgs.filter((org) => org.id !== orgId))
   },
 
   setOrgActive(orgId: string, isActive: boolean): OrganizationOut {
@@ -1013,11 +1171,9 @@ export const devAcademyMock = {
 
   // ---- Roles ----
   getOrganizationCeilingModules(orgId?: string): CeilingModule[] {
-    if (orgId) {
-      const ceiling = buildCeilingOut(orgId)
-      return [...ceiling.subjects, ...ceiling.capabilities] as CeilingModule[]
-    }
-    return devAcademyMock.listCatalogModules() as CeilingModule[]
+    const resolvedOrgId = orgId || 'heftin-academy-test-org'
+    const ceiling = buildCeilingOut(resolvedOrgId)
+    return [...ceiling.subjects, ...ceiling.capabilities] as CeilingModule[]
   },
 
   listRoles(): Role[] {
@@ -1092,6 +1248,8 @@ export const devAcademyMock = {
       audience: payload.audience,
       is_system: false,
       is_active: true,
+      is_locked: payload.is_locked ?? false,
+      locked_modules: payload.locked_modules ?? [],
       modules: payload.modules ?? [],
       scopes: payload.scopes ?? [],
       user_count: 0,
@@ -1110,8 +1268,12 @@ export const devAcademyMock = {
       if (r.id !== id) return r
       updated = {
         ...r,
+        name: payload.name ?? r.name,
         display_name: payload.display_name,
         description: payload.description ?? null,
+        audience: payload.audience ?? r.audience,
+        is_locked: payload.is_locked ?? r.is_locked,
+        locked_modules: payload.locked_modules ?? r.locked_modules ?? [],
         updated_at: now,
       }
       return updated
@@ -1153,6 +1315,44 @@ export const devAcademyMock = {
     writeStore(
       'roles',
       roles.map((r) => (r.id === id ? { ...r, is_active: isActive, updated_at: now } : r)),
+    )
+  },
+
+  setRoleLocked(id: string, isLocked: boolean): Role {
+    const roles = readStore<Role[]>('roles', DEFAULT_ROLES)
+    const now = new Date().toISOString()
+    let updated: Role | undefined
+    const next = roles.map((r) => {
+      if (r.id !== id) return r
+      updated = { ...r, is_locked: isLocked, updated_at: now }
+      return updated
+    })
+    writeStore('roles', next)
+    return updated ?? next[0]
+  },
+
+  updateRoleLockedModules(id: string, lockedModules: string[]): string[] {
+    const unique = Array.from(new Set(lockedModules))
+    const roles = readStore<Role[]>('roles', DEFAULT_ROLES)
+    const now = new Date().toISOString()
+    writeStore(
+      'roles',
+      roles.map((r) => (r.id === id ? { ...r, locked_modules: unique, updated_at: now } : r)),
+    )
+    return unique
+  },
+
+  deleteRole(id: string): void {
+    const roles = readStore<Role[]>('roles', DEFAULT_ROLES)
+    const target = roles.find((r) => r.id === id)
+    if (target?.is_system) {
+      throw new Error('System roles cannot be permanently deleted.')
+    }
+    writeStore('roles', roles.filter((r) => r.id !== id))
+    const users = readStore<UserDetail[]>('users', DEFAULT_USERS)
+    writeStore(
+      'users',
+      users.map((u) => (u.role?.id === id ? { ...u, role: null } : u)),
     )
   },
 
@@ -1210,7 +1410,34 @@ export const devAcademyMock = {
       updated_at: now,
     }
     writeStore('users', [created, ...users])
+    if (payload.password) {
+      try {
+        const raw = localStorage.getItem('heftin_password_overrides_v1')
+        const map = raw ? (JSON.parse(raw) as Record<string, string>) : {}
+        map[created.email.toLowerCase()] = payload.password
+        map[created.id.toLowerCase()] = payload.password
+        localStorage.setItem('heftin_password_overrides_v1', JSON.stringify(map))
+      } catch {
+        // Ignore storage errors
+      }
+    }
     return created
+  },
+
+  setUserPassword(id: string, password: string): void {
+    const users = readStore<UserDetail[]>('users', DEFAULT_USERS)
+    const target = users.find((u) => u.id === id)
+    try {
+      const raw = localStorage.getItem('heftin_password_overrides_v1')
+      const map = raw ? (JSON.parse(raw) as Record<string, string>) : {}
+      map[id.toLowerCase()] = password
+      if (target?.email) {
+        map[target.email.toLowerCase()] = password
+      }
+      localStorage.setItem('heftin_password_overrides_v1', JSON.stringify(map))
+    } catch {
+      // Ignore storage errors
+    }
   },
 
   updateUser(id: string, payload: UserUpdate): UserDetail {
@@ -1280,6 +1507,11 @@ export const devAcademyMock = {
     )
   },
 
+  deleteUser(id: string): void {
+    const users = readStore<UserDetail[]>('users', DEFAULT_USERS)
+    writeStore('users', users.filter((u) => u.id !== id))
+  },
+
   // ---- Departments ----
   listDepartments(isActive?: boolean): Department[] {
     const list = readStore<Department[]>('departments', DEFAULT_DEPARTMENTS)
@@ -1319,6 +1551,16 @@ export const devAcademyMock = {
     })
     writeStore('departments', next)
     return updated ?? next[0]
+  },
+
+  deleteDepartment(id: string): void {
+    const list = readStore<Department[]>('departments', DEFAULT_DEPARTMENTS)
+    writeStore('departments', list.filter((d) => d.id !== id))
+    const batches = readStore<Batch[]>('batches', DEFAULT_BATCHES)
+    writeStore(
+      'batches',
+      batches.map((b) => (b.department_id === id ? { ...b, department_id: null } : b)),
+    )
   },
 
   // ---- Batches ----
@@ -1373,6 +1615,11 @@ export const devAcademyMock = {
     return updated ?? next[0]
   },
 
+  deleteBatch(id: string): void {
+    const list = readStore<Batch[]>('batches', DEFAULT_BATCHES)
+    writeStore('batches', list.filter((b) => b.id !== id))
+  },
+
   // ---- Custom Modules ----
   listCustomModules(): CustomModule[] {
     return readStore<CustomModule[]>('custom_modules', DEFAULT_CUSTOM_MODULES)
@@ -1397,7 +1644,7 @@ export const devAcademyMock = {
       name: payload.name,
       display_name: payload.display_name,
       description: payload.description ?? null,
-      audience: 'staff',
+      audience: payload.audience ?? 'staff',
       rights: selected,
       is_active: true,
       pending_rights: 0,
@@ -1419,6 +1666,7 @@ export const devAcademyMock = {
       if (item.id !== id) return item
       updated = {
         ...item,
+        name: payload.name?.trim() ? payload.name.trim() : item.name,
         display_name: payload.display_name,
         description: payload.description ?? null,
         updated_at: now,
@@ -1496,6 +1744,11 @@ export const devAcademyMock = {
     })
     writeStore('custom_modules', next)
     return updated ?? next[0]
+  },
+
+  deleteCustomModule(id: string): void {
+    const list = devAcademyMock.listCustomModules()
+    writeStore('custom_modules', list.filter((item) => item.id !== id))
   },
 
   // ---- Leads & Enquiries ----

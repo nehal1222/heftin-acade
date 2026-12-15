@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react'
-import { BookOpen, CheckCircle2, Clock, Flag } from 'lucide-react'
+import { Link } from 'react-router-dom'
+import { BookOpen, CalendarCheck2, CheckCircle2, Clock, Flag } from 'lucide-react'
 import { Alert } from '@/components/ui/Alert'
 import { AsyncState } from '@/components/ui/AsyncState'
 import { Button } from '@/components/ui/Button'
@@ -25,8 +26,10 @@ import {
 } from '@/components/dashboard/DashboardPrimitives'
 import { MainsExamWorkspace } from '@/components/exams/MainsExamWorkspace'
 import { useAuth } from '@/contexts/useAuth'
+import { ACADEMY_ROUTES } from '@/lib/academy-routes'
 import { computeSubjectAccuracy, scorePrelimsAttempt } from '@/lib/dashboard-view'
 import { getCeilingTier, RIGHTS } from '@/lib/rights'
+import { academyWorkspaceService } from '@/services/academy-workspace.service'
 import { dashboardService } from '@/services/dashboard.service'
 import type {
   PrelimsAttemptRecord,
@@ -52,6 +55,15 @@ export function StudentDashboard() {
 
   const canTakePrelims = hasRight(RIGHTS.TESTS_VIEW)
   const canViewMaterials = hasRight(RIGHTS.MATERIAL_VIEW)
+
+  const attendanceSummary = useMemo(
+    () =>
+      academyWorkspaceService.getStudentAttendanceSummary({
+        studentId: user?.id,
+        studentEmail: user?.email,
+      }),
+    [user?.id, user?.email],
+  )
 
   const [tab, setTab] = useState<StudentTab>('exams')
   const [exams, setExams] = useState<PrelimsExam[]>(() => dashboardService.getPrelimsExams())
@@ -237,16 +249,22 @@ export function StudentDashboard() {
           { label: 'Available prelims', value: exams.filter((e) => e.status === 'available').length },
           { label: 'Completed attempts', value: attempts.length || completedExams.length },
           { label: 'Average accuracy', value: avgAccuracy !== null ? `${avgAccuracy}%` : '—' },
-          { label: 'Notes completed', value: `${completedMatIds.length} / ${materials.length}` },
+          {
+            label: 'Attendance',
+            value:
+              attendanceSummary.totalSessions > 0
+                ? `${attendanceSummary.attendanceRate}% (${attendanceSummary.present}/${attendanceSummary.totalSessions})`
+                : '—',
+          },
         ]}
       />
 
-      {ceilingTier !== 'full' && (
+      {ceilingTier === 'empty' && (
         <CeilingNotice
           rights={rights}
           subjects={subjects}
           screenTitle="Learner workspace"
-          showModuleBreakdown={ceilingTier === 'limited'}
+          showModuleBreakdown={false}
         />
       )}
 
@@ -466,6 +484,31 @@ export function StudentDashboard() {
                         </div>
                       </div>
                     ))}
+                  </div>
+                )}
+
+                {!isIndividual && (
+                  <div className="border-t border-border pt-4">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex items-center gap-2">
+                        <CalendarCheck2 size={16} className="text-primary" />
+                        <div>
+                          <p className="text-sm font-semibold text-foreground-strong">
+                            Cohort Attendance: {attendanceSummary.attendanceRate}%
+                          </p>
+                          <p className="text-xs text-muted">
+                            {attendanceSummary.present} present · {attendanceSummary.late} late ·{' '}
+                            {attendanceSummary.absent} absent across {attendanceSummary.totalSessions} sessions
+                          </p>
+                        </div>
+                      </div>
+                      <Link
+                        to={ACADEMY_ROUTES.SETTINGS}
+                        className="text-xs font-semibold text-primary hover:underline"
+                      >
+                        View full attendance in Profile →
+                      </Link>
+                    </div>
                   </div>
                 )}
               </Card>

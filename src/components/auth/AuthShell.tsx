@@ -3,7 +3,7 @@ import { ArrowLeft } from 'lucide-react'
 import { Link } from 'react-router-dom'
 import { APP_NAME, ROUTES } from '@/lib/constants'
 
-export type AuthTab = 'login' | 'invite' | 'request' | 'individual'
+export type AuthTab = 'login' | 'request' | 'individual'
 
 type AuthShellProps = {
   activeTab?: AuthTab
@@ -15,9 +15,8 @@ type AuthShellProps = {
 
 const AUTH_TABS: ReadonlyArray<{ id: AuthTab; label: string; to: string }> = [
   { id: 'login', label: 'Sign In', to: ROUTES.LOGIN },
-  { id: 'invite', label: 'Activate Invite', to: ROUTES.SIGNUP },
   { id: 'request', label: 'Request Access', to: ROUTES.REQUEST_ACCESS },
-  { id: 'individual', label: 'Individual', to: `${ROUTES.SIGNUP}?mode=indiv` },
+  { id: 'individual', label: 'Individual', to: ROUTES.SIGNUP },
 ]
 
 export function AuthShell({
@@ -64,7 +63,7 @@ export function AuthShell({
           {activeTab && (
             <nav
               aria-label="Account options"
-              className="mb-8 grid grid-cols-2 gap-1.5 rounded-xl border border-border bg-surface p-1.5 sm:grid-cols-4"
+              className="mb-8 grid grid-cols-3 gap-1.5 rounded-xl border border-border bg-surface p-1.5"
             >
               {AUTH_TABS.map((tab) => {
                 const isActive = tab.id === activeTab

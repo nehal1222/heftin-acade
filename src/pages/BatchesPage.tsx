@@ -1,19 +1,24 @@
 
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { Plus, Search, RefreshCw, Pencil } from 'lucide-react'
+import { CalendarCheck2, Plus, Search, RefreshCw, Pencil, Trash2, Users } from 'lucide-react'
 
 import { AppLayout } from '@/layouts/AppLayout'
 import { Button } from '@/components/ui/Button'
 import { Input } from '@/components/ui/Input'
 import { Alert } from '@/components/ui/Alert'
+import { Dialog } from '@/components/ui/Dialog'
 import { Spinner } from '@/components/ui/Spinner'
+import { BatchAttendanceModal } from '@/components/attendance/BatchAttendanceModal'
 import { useAuth } from '@/contexts/useAuth'
 import { RIGHTS } from '@/lib/rights'
 
+import { academyWorkspaceService } from '@/services/academy-workspace.service'
 import { batchService } from '@/services/batch.service'
 import type { Batch } from '@/services/batch.service'
 import { departmentService } from '@/services/department.service'
 import type { Department } from '@/services/department.service'
+import { userService } from '@/services/user.service'
+import type { UserSummary } from '@/types/user'
 import { getErrorMessage, getFieldErrors } from '@/lib/axios'
 import { getApiState, type ApiStateKind } from '@/lib/api-state'
 import { loadBatchesWithOptionalDepartments } from '@/lib/batches-loader'
@@ -23,18 +28,27 @@ import { ConfirmDialog } from '@/components/ui/ConfirmDialog'
 import { getCeilingTier } from '@/lib/rights'
 
 export function BatchesPage() {
-  const { hasRight, user, subjects } = useAuth()
+  const { hasRight, user, access, subjects } = useAuth()
   const effectiveRights = user?.rights ?? []
   const ceilingTier = getCeilingTier(effectiveRights, { subjects })
   const canCreate = hasRight(RIGHTS.BATCHES_CREATE)
   const canEdit = hasRight(RIGHTS.BATCHES_EDIT)
   const canDeactivate = hasRight(RIGHTS.BATCHES_DEACTIVATE)
+  const canDelete =
+    hasRight(RIGHTS.BATCHES_DELETE) || access.org_admin || access.heftin_admin
+  const canMarkAttendance =
+    hasRight(RIGHTS.ATTENDANCE_MARK) ||
+    hasRight(RIGHTS.ATTENDANCE_VIEW) ||
+    access.org_admin ||
+    access.heftin_admin ||
+    !access.student
 
   const [batches, setBatches] = useState<Batch[]>([])
   const [departments, setDepartments] = useState<Department[]>([])
 
   const [isLoading, setIsLoading] = useState(true)
   const [pageError, setPageError] = useState<string | null>(null)
+  const [pageNotice, setPageNotice] = useState<string | null>(null)
   const [apiState, setApiState] = useState<ApiStateKind>('loading')
 
   const [searchQuery, setSearchQuery] = useState('')
@@ -53,6 +67,12 @@ export function BatchesPage() {
     null,
   )
   const [pendingDeactivate, setPendingDeactivate] = useState<Batch | null>(null)
+  const [pendingDelete, setPendingDelete] = useState<Batch | null>(null)
+  const [deleting, setDeleting] = useState(false)
+  const [attendanceBatch, setAttendanceBatch] = useState<Batch | null>(null)
+  const [rosterBatch, setRosterBatch] = useState<Batch | null>(null)
+  const [rosterStudents, setRosterStudents] = useState<UserSummary[]>([])
+  const [rosterLoading, setRosterLoading] = useState(false)
 
   const loadData = useCallback(async () => {
     setIsLoading(true)
@@ -230,6 +250,53 @@ export function BatchesPage() {
     }
   }
 
+  async function handleOpenRoster(batch: Batch) {
+    setRosterBatch(batch)
+    setRosterLoading(true)
+    try {
+      const users = await userService.listUsers()
+      const learners = users.filter(
+        (u) =>
+          u.status === 'active' &&
+          (!u.role || u.role.name === 'student' || u.role.name === 'individual'),
+      )
+      setRosterStudents(learners)
+    } catch {
+      setRosterStudents([])
+    } finally {
+      setRosterLoading(false)
+    }
+  }
+
+  async function handleConfirmDelete() {
+    if (!pendingDelete || !canDelete) return
+    setDeleting(true)
+    setPageError(null)
+    try {
+      await batchService.deleteBatch(pendingDelete.id)
+      setBatches((previous) =>
+        previous.filter((item) => item.id !== pendingDelete.id),
+      )
+      academyWorkspaceService.logActivity({
+        actor: user?.full_name || 'Admin',
+        actorId: user?.id,
+        actorEmail: user?.email,
+        orgId: user?.organization?.id,
+        role: access.heftin_admin ? 'Super Admin' : 'Organization Admin',
+        action: 'Deleted batch',
+        target: pendingDelete.name,
+        category: 'organization',
+      })
+      setPageNotice(`Batch "${pendingDelete.name}" deleted.`)
+      setPendingDelete(null)
+    } catch (error) {
+      setPageError(getErrorMessage(error, 'Failed to delete batch.'))
+      setPendingDelete(null)
+    } finally {
+      setDeleting(false)
+    }
+  }
+
   return (
     <AppLayout>
       <div className="mx-auto max-w-6xl space-y-6">
@@ -281,6 +348,12 @@ export function BatchesPage() {
             )}
           </div>
         </div>
+
+        {pageNotice && (
+          <Alert variant="success" onDismiss={() => setPageNotice(null)}>
+            {pageNotice}
+          </Alert>
+        )}
 
         {pageError && (
           <Alert variant="error" title="Batch Error">
@@ -519,7 +592,27 @@ export function BatchesPage() {
                       </td>
 
                       <td className="px-5 py-4">
-                        <div className="flex flex-wrap justify-end gap-2">
+                        <div className="flex flex-wrap justify-end gap-1.5">
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            onClick={() => void handleOpenRoster(batch)}
+                          >
+                            <Users size={13} className="mr-1.5" />
+                            Roster
+                          </Button>
+
+                          {canMarkAttendance && (
+                            <Button
+                              variant="outline"
+                              size="sm"
+                              onClick={() => setAttendanceBatch(batch)}
+                            >
+                              <CalendarCheck2 size={13} className="mr-1.5" />
+                              Attendance
+                            </Button>
+                          )}
+
                           {canEdit && (
                             <Button
                               variant="outline"
@@ -548,6 +641,19 @@ export function BatchesPage() {
                                 : batch.is_active
                                   ? 'Deactivate'
                                   : 'Activate'}
+                            </Button>
+                          )}
+
+                          {canDelete && (
+                            <Button
+                              variant="ghost"
+                              size="sm"
+                              onClick={() => setPendingDelete(batch)}
+                              title="Delete batch"
+                              aria-label={`Delete ${batch.name}`}
+                              className="text-danger hover:bg-danger/10 hover:text-danger"
+                            >
+                              <Trash2 size={14} />
                             </Button>
                           )}
                         </div>
@@ -601,6 +707,96 @@ export function BatchesPage() {
         confirmText="Deactivate"
         confirmVariant="danger"
       />
+
+      <ConfirmDialog
+        open={Boolean(pendingDelete)}
+        onClose={() => !deleting && setPendingDelete(null)}
+        onConfirm={() => void handleConfirmDelete()}
+        title="Delete batch?"
+        message={
+          pendingDelete
+            ? `Permanently remove "${pendingDelete.name}" from this organization? This cannot be undone.`
+            : ''
+        }
+        confirmText="Delete batch"
+        confirmVariant="danger"
+        loading={deleting}
+      />
+
+      <BatchAttendanceModal
+        open={Boolean(attendanceBatch)}
+        onClose={() => setAttendanceBatch(null)}
+        batch={attendanceBatch}
+        canMark={hasRight(RIGHTS.ATTENDANCE_MARK) || access.org_admin || access.heftin_admin || !access.student}
+      />
+
+      <Dialog
+        open={Boolean(rosterBatch)}
+        onClose={() => setRosterBatch(null)}
+        title={rosterBatch ? `Cohort Roster — ${rosterBatch.name}` : 'Cohort Roster'}
+        className="max-w-xl"
+      >
+        {rosterLoading ? (
+          <div className="flex items-center justify-center py-8">
+            <Spinner size="md" />
+          </div>
+        ) : rosterStudents.length === 0 ? (
+          <p className="py-6 text-center text-xs text-muted">
+            No active students found in this organization.
+          </p>
+        ) : (
+          <div className="space-y-3">
+            <p className="text-xs text-muted">
+              {rosterStudents.length} active learner{rosterStudents.length === 1 ? '' : 's'} · attendance synced with student profiles.
+            </p>
+            <div className="divide-y divide-border rounded-md border border-border">
+              {rosterStudents.map((student) => {
+                const summary = academyWorkspaceService.getStudentAttendanceSummary({
+                  studentId: student.id,
+                  studentEmail: student.email,
+                })
+                return (
+                  <div key={student.id} className="flex items-center justify-between gap-3 px-3.5 py-2.5">
+                    <div>
+                      <p className="text-sm font-medium text-foreground-strong">
+                        {student.display_name}
+                      </p>
+                      <p className="text-xs text-muted">{student.email}</p>
+                    </div>
+                    <div className="text-right">
+                      <p className="text-xs font-semibold text-foreground-strong">
+                        {summary.totalSessions > 0 ? `${summary.attendanceRate}%` : '—'}
+                      </p>
+                      <p className="text-[11px] text-muted">
+                        {summary.present}P · {summary.late}L · {summary.absent}A
+                      </p>
+                    </div>
+                  </div>
+                )
+              })}
+            </div>
+            <div className="flex justify-end gap-2 pt-2">
+              <Button type="button" variant="outline" size="sm" onClick={() => setRosterBatch(null)}>
+                Close
+              </Button>
+              {canMarkAttendance && rosterBatch && (
+                <Button
+                  type="button"
+                  size="sm"
+                  onClick={() => {
+                    const target = rosterBatch
+                    setRosterBatch(null)
+                    setAttendanceBatch(target)
+                  }}
+                >
+                  <CalendarCheck2 size={14} className="mr-1.5" />
+                  Take Attendance
+                </Button>
+              )}
+            </div>
+          </div>
+        )}
+      </Dialog>
     </AppLayout>
   )
 }

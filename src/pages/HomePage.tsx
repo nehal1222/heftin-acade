@@ -3,7 +3,7 @@ import { Link, useNavigate } from 'react-router-dom'
 import { ROUTES } from '@/lib/constants'
 import { useAuth } from '@/contexts/useAuth'
 import '@/landing.css'
-import { CATEGORY_THUMBNAILS, MOSAIC_IMAGES, BRAND_LOGO_SRC } from './landingImages'
+import { CATEGORY_THUMBNAILS, BRAND_LOGO_SRC } from './landingImages'
 
 const SIGNUP_ROUTE = (ROUTES as Record<string, string>).SIGNUP || '/signup'
 const REQUEST_ACCESS_ROUTE = (ROUTES as Record<string, string>).REQUEST_ACCESS || '/request-access'
@@ -156,8 +156,6 @@ interface FormulaStep {
   title: string
   lead: string
   points: string[]
-  imageSrc: string
-  imageTag: string
 }
 
 const FORMULA_STEPS: FormulaStep[] = [
@@ -171,8 +169,6 @@ const FORMULA_STEPS: FormulaStep[] = [
       'Daily 20-minute timed precision drill sets',
       'Cognitive error tagging for deceptive trap questions',
     ],
-    imageSrc: '/images/timeline_step1_diagnostic.jpg',
-    imageTag: 'Diagnostic Grounding',
   },
   {
     step: '02',
@@ -184,8 +180,6 @@ const FORMULA_STEPS: FormulaStep[] = [
       'Sub-20ms instant button response loop',
       'Authentic countdown pressure with negative marking',
     ],
-    imageSrc: '/images/timeline_step2_simulation.jpg',
-    imageTag: 'Terminal Emulation',
   },
   {
     step: '03',
@@ -197,8 +191,6 @@ const FORMULA_STEPS: FormulaStep[] = [
       'Strategic skip matrix to eliminate unforced penalties',
       'Shift-normalized All-India Rank forecasting',
     ],
-    imageSrc: '/images/timeline_step3_analytics.jpg',
-    imageTag: 'Cognitive Telemetry',
   },
 ]
 
@@ -767,19 +759,10 @@ export function HomePage() {
                   </div>
                 )
 
-                const mediaCard = (
-                  <div className="timeline-card-media reveal-item">
-                    <div className="timeline-media-frame">
-                      <img src={milestone.imageSrc} alt={milestone.title} loading="lazy" />
-                      <span className="timeline-media-badge">{milestone.imageTag}</span>
-                    </div>
-                  </div>
-                )
-
                 return (
                   <div key={milestone.step} className="timeline-alt-row">
                     <div className="timeline-col-left">
-                      {isEven ? mediaCard : contentCard}
+                      {isEven ? null : contentCard}
                     </div>
 
                     <div className="timeline-node-center">
@@ -787,7 +770,7 @@ export function HomePage() {
                     </div>
 
                     <div className="timeline-col-right">
-                      {isEven ? contentCard : mediaCard}
+                      {isEven ? contentCard : null}
                     </div>
                   </div>
                 )
@@ -1178,44 +1161,67 @@ export function HomePage() {
               </h2>
             </div>
 
-            <div className="hx-mosaic hx-stagger reveal-item">
-              <figure className="m1 corner-marks">
-                <img src={MOSAIC_IMAGES.m1} alt="Aspirant reviewing a mock test" loading="lazy" />
-                <figcaption>
-                  <b>
-                    +<CounterNumber to={11.4} decimals={1} />
-                  </b>
-                  <span>percentile surge in 6 mocks</span>
-                </figcaption>
-              </figure>
+            <div className="merit-proof-grid hx-stagger reveal-item">
+              <article className="merit-card merit-card-featured">
+                <div className="merit-card-kicker">UPSC CSE Prelims &amp; Mains Cohort · AIR 94</div>
+                <blockquote className="merit-card-quote">
+                  &ldquo;Training on the exact exam-hall console and auditing hesitation timestamps cut my negative-marking errors in half across six full-length mocks.&rdquo;
+                </blockquote>
+                <div className="merit-card-author">
+                  <strong>Ananya Deshmukh</strong>
+                  <span>Recommended Candidate · Civil Services</span>
+                </div>
+                <div className="merit-card-stats">
+                  <div>
+                    <strong>61.4% → 86.2%</strong>
+                    <span>Score gain over 12 mocks</span>
+                  </div>
+                  <div>
+                    <strong>14 → 3</strong>
+                    <span>Unforced errors / paper</span>
+                  </div>
+                  <div>
+                    <strong>36 hrs</strong>
+                    <span>Mains rubric turnaround</span>
+                  </div>
+                </div>
+              </article>
 
-              <figure className="m2 corner-marks">
-                <img src={MOSAIC_IMAGES.m2} alt="Taking an online exam" loading="lazy" />
-                <figcaption>
-                  <b>
-                    <CounterNumber to={18} suffix=" days" />
-                  </b>
-                  <span>unbroken study streak</span>
-                </figcaption>
-              </figure>
+              <article className="merit-card merit-card-voice">
+                <div className="merit-card-kicker">SSC CGL Tier-II · 342 / 390</div>
+                <blockquote className="merit-card-quote">
+                  &ldquo;The skip matrix flagged the quant sets draining four minutes apiece. My net Tier-II score jumped 28 marks in five weeks.&rdquo;
+                </blockquote>
+                <div className="merit-card-author">
+                  <strong>Rohan Kulkarni</strong>
+                  <span>Selected · Income Tax Inspector</span>
+                </div>
+              </article>
 
-              <div className="m3 corner-marks">
+              <div className="merit-card merit-card-metric">
                 <b>
                   <CounterNumber to={92} suffix="%" />
                 </b>
-                <span>confirm real exam calibration</span>
+                <span>Exam-day readiness</span>
               </div>
 
-              <figure className="m4 corner-marks">
-                <img src={MOSAIC_IMAGES.m4} alt="Online test illustration" loading="lazy" />
-              </figure>
-
-              <div className="m5 corner-marks">
+              <div className="merit-card merit-card-metric">
                 <b>
                   <CounterNumber to={4.9} decimals={1} suffix="/5" />
                 </b>
-                <span>average candidate rating</span>
+                <span>Learner rating</span>
               </div>
+
+              <article className="merit-card merit-card-voice">
+                <div className="merit-card-kicker">State PSC Mains Batch · Top 1%</div>
+                <blockquote className="merit-card-quote">
+                  &ldquo;Uploading handwritten Mains answer sheets and getting rubric-wise margin annotations made every test actionable.&rdquo;
+                </blockquote>
+                <div className="merit-card-author">
+                  <strong>Meera Nair</strong>
+                  <span>Merit List · State Civil Services</span>
+                </div>
+              </article>
             </div>
           </div>
         </section>

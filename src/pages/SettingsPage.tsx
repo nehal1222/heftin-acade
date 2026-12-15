@@ -1,15 +1,29 @@
-import { useEffect, useState, type FormEvent } from 'react'
+import { useEffect, useMemo, useState, type FormEvent } from 'react'
 import { Link } from 'react-router-dom'
-import { CheckCircle2, KeyRound, ShieldCheck } from 'lucide-react'
+import { CalendarCheck2, CheckCircle2, History, KeyRound, RotateCcw, ShieldCheck } from 'lucide-react'
 import { AppLayout } from '@/layouts/AppLayout'
 import { Alert } from '@/components/ui/Alert'
 import { Button } from '@/components/ui/Button'
 import { Card } from '@/components/ui/Card'
 import { Checkbox } from '@/components/ui/Checkbox'
+import { ConfirmDialog } from '@/components/ui/ConfirmDialog'
 import { FormField } from '@/components/ui/FormField'
 import { Input } from '@/components/ui/Input'
 import { Select } from '@/components/ui/Select'
-import { SectionHeader, WorkspaceHeader } from '@/components/dashboard/DashboardPrimitives'
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from '@/components/ui/Table'
+import {
+  MetricCard,
+  SectionHeader,
+  StatusPill,
+  WorkspaceHeader,
+} from '@/components/dashboard/DashboardPrimitives'
 import { useAuth } from '@/contexts/useAuth'
 import { getErrorMessage } from '@/lib/axios'
 import { ROUTES } from '@/lib/constants'
@@ -28,12 +42,15 @@ export function SettingsPage() {
   const { user, access, reloadMe } = useAuth()
   const isAdmin = access.heftin_admin || access.org_admin
   const isLearner = access.student || user?.role?.name === 'individual'
+  const isOrgStudent = access.student && Boolean(user?.organization)
   const isDemoMode = developmentAuthService.isAccessToken(getAccessToken())
 
   const [settings, setSettings] = useState<WorkspaceSettings>(() =>
     academyWorkspaceService.getSettings(),
   )
   const [saved, setSaved] = useState(false)
+  const [resetConfirmOpen, setResetConfirmOpen] = useState(false)
+  const [activityTick, setActivityTick] = useState(0)
 
   // Editable Learner Profile state
   const [profileFullName, setProfileFullName] = useState(user?.full_name ?? '')
@@ -71,16 +88,41 @@ export function SettingsPage() {
     setProfileErrors({})
   }, [user])
 
+  const attendanceSummary = useMemo(
+    () =>
+      academyWorkspaceService.getStudentAttendanceSummary({
+        studentId: user?.id,
+        studentEmail: user?.email,
+      }),
+    [user?.id, user?.email],
+  )
+
+  const profileActivity = useMemo(
+    () => {
+      void activityTick
+      return academyWorkspaceService.listActivityForUser({
+        userId: user?.id,
+        email: user?.email,
+        fullName: user?.full_name,
+      })
+    },
+    [user?.id, user?.email, user?.full_name, activityTick],
+  )
+
   function handleSave(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     academyWorkspaceService.saveSettings(settings)
     academyWorkspaceService.logActivity({
       actor: user?.full_name || 'User',
+      actorId: user?.id,
+      actorEmail: user?.email,
+      orgId: user?.organization?.id,
       role: user?.role?.display_name || (access.heftin_admin ? 'Super Admin' : 'Admin'),
       action: 'Updated workspace settings',
       target: settings.academyName,
       category: 'system',
     })
+    setActivityTick((t) => t + 1)
     setSaved(true)
   }
 
@@ -126,6 +168,17 @@ export function SettingsPage() {
         city: city.trim(),
         bio: bio.trim(),
       })
+      academyWorkspaceService.logActivity({
+        actor: profileFullName.trim() || user?.full_name || 'Learner',
+        actorId: user?.id,
+        actorEmail: user?.email,
+        orgId: user?.organization?.id,
+        role: user?.role?.display_name || 'Learner',
+        action: 'Updated learner profile & exam goal',
+        target: `${targetExam} ${targetYear}`,
+        category: 'system',
+      })
+      setActivityTick((t) => t + 1)
       await reloadMe()
       setProfileMessage('Learner profile updated.')
     } catch (err) {
@@ -135,12 +188,9 @@ export function SettingsPage() {
     }
   }
 
-  function handleResetDemo() {
-    for (const key of Object.keys(localStorage)) {
-      if (key.startsWith('heftin_')) {
-        localStorage.removeItem(key)
-      }
-    }
+  function handleConfirmResetDemo() {
+    academyWorkspaceService.resetAllSampleData()
+    setResetConfirmOpen(false)
     window.location.reload()
   }
 
@@ -157,12 +207,17 @@ export function SettingsPage() {
         <WorkspaceHeader
           initials={initials}
           title="My profile"
-          subtitle="Account security, learner preferences, and examination defaults."
+          subtitle="Account security, attendance summary, activity history, and workspace preferences."
           actions={
             <div className="flex flex-wrap items-center gap-3">
-              {isDemoMode && (
-                <Button variant="outline" size="sm" onClick={handleResetDemo}>
-                  Reset sample data
+              {(isDemoMode || isAdmin) && (
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => setResetConfirmOpen(true)}
+                >
+                  <RotateCcw size={14} className="mr-1.5" />
+                  Reset Sample Data
                 </Button>
               )}
               <Link
@@ -237,6 +292,81 @@ export function SettingsPage() {
             </Link>
           </div>
         </Card>
+
+        {isOrgStudent && (
+          <Card className="space-y-5 p-6 sm:p-7">
+            <div className="flex items-start justify-between gap-3">
+              <SectionHeader
+                title="My attendance record"
+                description="Cohort session attendance tracked by your faculty and batch coordinators."
+              />
+              <CalendarCheck2 size={18} className="mt-1 shrink-0 text-primary" />
+            </div>
+
+            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+              <MetricCard
+                label="Attendance Rate"
+                value={
+                  attendanceSummary.totalSessions > 0
+                    ? `${attendanceSummary.attendanceRate}%`
+                    : '—'
+                }
+                hint={`${attendanceSummary.totalSessions} sessions recorded`}
+              />
+              <MetricCard label="Present" value={attendanceSummary.present} hint="Full attendance" />
+              <MetricCard label="Late" value={attendanceSummary.late} hint="Partial credit" />
+              <MetricCard label="Absent" value={attendanceSummary.absent} hint="Missed sessions" />
+            </div>
+
+            {attendanceSummary.records.length === 0 ? (
+              <p className="rounded-md border border-border bg-surface px-4 py-3 text-xs text-muted">
+                No attendance sessions have been recorded for your account yet.
+              </p>
+            ) : (
+              <Table>
+                <TableHeader>
+                  <TableRow>
+                    <TableHead>Date</TableHead>
+                    <TableHead>Session</TableHead>
+                    <TableHead>Batch</TableHead>
+                    <TableHead>Status</TableHead>
+                    <TableHead>Marked By</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {attendanceSummary.records.slice(0, 12).map((record) => (
+                    <TableRow key={record.id}>
+                      <TableCell className="whitespace-nowrap font-mono text-xs text-muted">
+                        {record.date}
+                      </TableCell>
+                      <TableCell>
+                        <p className="text-sm font-medium text-foreground-strong">
+                          {record.sessionLabel}
+                        </p>
+                        {record.note && <p className="text-xs text-muted">{record.note}</p>}
+                      </TableCell>
+                      <TableCell className="text-xs text-muted">{record.batchName}</TableCell>
+                      <TableCell>
+                        <StatusPill
+                          tone={
+                            record.status === 'present'
+                              ? 'active'
+                              : record.status === 'late'
+                                ? 'warning'
+                                : 'neutral'
+                          }
+                        >
+                          {record.status}
+                        </StatusPill>
+                      </TableCell>
+                      <TableCell className="text-xs text-muted">{record.markedBy}</TableCell>
+                    </TableRow>
+                  ))}
+                </TableBody>
+              </Table>
+            )}
+          </Card>
+        )}
 
         {isLearner && (
           <Card className="p-6 sm:p-7">
@@ -468,7 +598,58 @@ export function SettingsPage() {
             </form>
           </Card>
         )}
+
+        <Card className="space-y-5 p-6 sm:p-7">
+          <div className="flex items-start justify-between gap-3">
+            <SectionHeader
+              title="Profile activity log"
+              description="Recent actions and account updates recorded for your profile."
+            />
+            <History size={18} className="mt-1 shrink-0 text-primary" />
+          </div>
+
+          {profileActivity.length === 0 ? (
+            <p className="rounded-md border border-border bg-surface px-4 py-3 text-xs text-muted">
+              No profile activity recorded yet. Changes you make across exams, roles, attendance, or profile settings will appear here.
+            </p>
+          ) : (
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead>Action</TableHead>
+                  <TableHead>Target</TableHead>
+                  <TableHead>Category</TableHead>
+                  <TableHead>Timestamp</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {profileActivity.slice(0, 15).map((entry) => (
+                  <TableRow key={entry.id}>
+                    <TableCell className="text-sm font-medium text-foreground-strong">
+                      {entry.action}
+                    </TableCell>
+                    <TableCell className="text-xs text-muted">{entry.target}</TableCell>
+                    <TableCell>
+                      <StatusPill tone="neutral">{entry.category}</StatusPill>
+                    </TableCell>
+                    <TableCell className="text-xs text-muted">{entry.timestamp}</TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          )}
+        </Card>
       </div>
+
+      <ConfirmDialog
+        open={resetConfirmOpen}
+        onClose={() => setResetConfirmOpen(false)}
+        onConfirm={handleConfirmResetDemo}
+        title="Reset sample data?"
+        message="This restores all demo organizations, roles, custom modules, question banks, attendance records, module requests, and activity logs back to their clean initial state. Your current login session will stay active."
+        confirmText="Reset sample data"
+        confirmVariant="danger"
+      />
     </AppLayout>
   )
 }

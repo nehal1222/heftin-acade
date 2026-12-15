@@ -5,6 +5,7 @@ import {
   normalizeAuthTokenResponse,
   normalizeLoginEnvelope,
 } from '@/lib/auth-envelope'
+import { APP_ENV } from '@/lib/env'
 import { clearAuthStorage, getAccessToken, getRefreshToken } from '@/lib/storage'
 import { developmentAuthService } from '@/services/development-auth.service'
 import type {
@@ -29,16 +30,38 @@ type GetMeOptions = {
 
 export const authService = {
   async login(payload: LoginRequest): Promise<AuthLoginPayload> {
-    const developmentResponse = developmentAuthService.login(payload)
-    if (developmentResponse) {
-      return normalizeLoginEnvelope(developmentResponse).data
-    }
-    if (developmentAuthService.isEnabled()) {
-      throw new Error('The email or password is incorrect.')
+    const hasBackendApi = Boolean(APP_ENV.apiBaseUrl)
+
+    // When a real backend API URL is configured, authenticate against it first.
+    if (hasBackendApi) {
+      try {
+        const { data } = await api.post('/auth/login', payload, { skipAuth: true })
+        return normalizeLoginEnvelope(data).data
+      } catch (backendError) {
+        if (developmentAuthService.isEnabled()) {
+          const fallbackResponse = developmentAuthService.login(payload)
+          if (fallbackResponse) {
+            return normalizeLoginEnvelope(fallbackResponse).data
+          }
+        }
+        throw backendError
+      }
     }
 
-    const { data } = await api.post('/auth/login', payload, { skipAuth: true })
-    return normalizeLoginEnvelope(data).data
+    // Standalone / preview mode (no backend API URL configured)
+    if (developmentAuthService.isEnabled()) {
+      const developmentResponse = developmentAuthService.login(payload)
+      if (developmentResponse) {
+        return normalizeLoginEnvelope(developmentResponse).data
+      }
+      throw new Error(
+        'Invalid email, mobile number, or password. Check your credentials or use a quick sign-in role below.',
+      )
+    }
+
+    throw new Error(
+      'No backend API URL is configured (VITE_API_BASE_URL is empty) and local test auth is disabled. Set VITE_ENABLE_TEST_AUTH=true or configure VITE_API_BASE_URL in .env.local.',
+    )
   },
 
   async refresh(payload?: RefreshRequest): Promise<AuthTokenResponse> {
@@ -61,7 +84,7 @@ export const authService = {
     const refreshToken = getRefreshToken()
 
     try {
-      if (!isDevelopmentSession && refreshToken) {
+      if (!isDevelopmentSession && refreshToken && APP_ENV.apiBaseUrl) {
         await api.post('/auth/logout', buildLogoutPayload(refreshToken))
       }
     } catch {
@@ -81,9 +104,11 @@ export const authService = {
     return normalizeAuthSessionData(data)
   },
 
-  async forgotPassword(payload: ForgotPasswordRequest) {
-    if (developmentAuthService.isEnabled()) {
-      return { message: 'If an account exists for this email, a reset link is on its way.' }
+  async forgotPassword(
+    payload: ForgotPasswordRequest,
+  ): Promise<{ message: string; preview_reset_url?: string }> {
+    if (!APP_ENV.apiBaseUrl && developmentAuthService.isEnabled()) {
+      return developmentAuthService.requestPasswordReset(payload.email)
     }
     const { data } = await api.post<{ message: string }>(
       '/auth/forgot-password',
@@ -94,10 +119,10 @@ export const authService = {
   },
 
   async resetPassword(payload: ResetPasswordRequest) {
-    if (developmentAuthService.isEnabled()) {
-      return { message: 'Password updated successfully.' }
-    }
     const newPassword = payload.new_password || payload.password || ''
+    if (!APP_ENV.apiBaseUrl && developmentAuthService.isEnabled()) {
+      return developmentAuthService.resetPasswordWithToken(payload.token, newPassword)
+    }
     const { data } = await api.post<{ message: string }>(
       '/auth/reset-password',
       { token: payload.token, new_password: newPassword },
@@ -118,7 +143,7 @@ export const authService = {
   async registerIndividual(
     payload: IndividualRegisterRequest,
   ): Promise<IndividualRegisterResponse> {
-    if (developmentAuthService.shouldUseLocalStore()) {
+    if (!APP_ENV.apiBaseUrl && developmentAuthService.shouldUseLocalStore()) {
       return developmentAuthService.registerIndividual(payload)
     }
     const { data } = await api.post<{ data?: IndividualRegisterResponse } & Partial<IndividualRegisterResponse>>(
@@ -130,7 +155,7 @@ export const authService = {
   },
 
   async verifyIndividual(payload: IndividualVerifyRequest): Promise<AuthLoginPayload> {
-    if (developmentAuthService.shouldUseLocalStore()) {
+    if (!APP_ENV.apiBaseUrl && developmentAuthService.shouldUseLocalStore()) {
       return normalizeLoginEnvelope(developmentAuthService.verifyIndividual(payload)).data
     }
     const { data } = await api.post('/auth/verify-email', payload, { skipAuth: true })
@@ -140,7 +165,7 @@ export const authService = {
   async resendIndividualVerification(
     email: string,
   ): Promise<{ email: string; expires_in_seconds: number; preview_otp?: string }> {
-    if (developmentAuthService.shouldUseLocalStore()) {
+    if (!APP_ENV.apiBaseUrl && developmentAuthService.shouldUseLocalStore()) {
       return developmentAuthService.resendIndividualVerification(email)
     }
     const { data } = await api.post<{

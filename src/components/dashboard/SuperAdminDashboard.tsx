@@ -88,6 +88,8 @@ export function SuperAdminDashboard() {
   const [tab, setTab] = useState<SuperAdminTab>('overview')
   const [data, setData] = useState<SuperAdminOverviewData | null>(null)
   const [state, setState] = useState<ApiStateKind | 'ready'>('loading')
+  const [isRefreshing, setIsRefreshing] = useState(false)
+  const [lastRefreshedAt, setLastRefreshedAt] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
   const [orgSearch, setOrgSearch] = useState('')
@@ -140,25 +142,51 @@ export function SuperAdminDashboard() {
     setQuotas(academyWorkspaceService.listQuotas())
   }, [])
 
-  const load = useCallback(async () => {
-    setState('loading')
-    setError(null)
-    try {
-      const overview = await dashboardService.loadSuperAdminOverview(rights)
-      setData(overview)
-      refreshWorkspaceSnapshots()
-      setState('ready')
-    } catch (err) {
-      const apiState = getApiState(err)
-      setState(apiState)
-      if (apiState !== 'forbidden') {
-        setError(getErrorMessage(err, 'Failed to load platform overview.'))
+  const load = useCallback(
+    async (isManualRefresh = false) => {
+      if (isManualRefresh) {
+        setIsRefreshing(true)
+        setNotice(null)
+      } else {
+        setState('loading')
       }
-    }
-  }, [rights, refreshWorkspaceSnapshots])
+      setError(null)
+      try {
+        const [overview] = await Promise.all([
+          dashboardService.loadSuperAdminOverview(rights),
+          isManualRefresh ? new Promise((resolve) => setTimeout(resolve, 250)) : Promise.resolve(),
+        ])
+        setData(overview)
+        refreshWorkspaceSnapshots()
+        setState('ready')
+        const stamped = new Date().toLocaleTimeString([], {
+          hour: '2-digit',
+          minute: '2-digit',
+          second: '2-digit',
+        })
+        setLastRefreshedAt(stamped)
+        if (isManualRefresh) {
+          setNotice(`Dashboard synced with latest platform data at ${stamped}.`)
+        }
+      } catch (err) {
+        const apiState = getApiState(err)
+        if (!isManualRefresh) {
+          setState(apiState)
+        }
+        if (apiState !== 'forbidden') {
+          setError(getErrorMessage(err, 'Failed to load platform overview.'))
+        }
+      } finally {
+        if (isManualRefresh) {
+          setIsRefreshing(false)
+        }
+      }
+    },
+    [rights, refreshWorkspaceSnapshots],
+  )
 
   useEffect(() => {
-    void load()
+    void load(false)
   }, [load])
 
   const closeCreateModal = useCallback(() => {
@@ -434,12 +462,19 @@ export function SuperAdminDashboard() {
           { label: 'Question bank', value: `${questionCount} items · ${examCount} exams` },
           { label: 'Pending requests', value: pendingRequests.length },
           { label: 'Open leads', value: canViewLeads ? openLeads : '—' },
+          ...(lastRefreshedAt ? [{ label: 'Last synced', value: lastRefreshedAt }] : []),
         ]}
         actions={
           <>
-            <Button variant="outline" size="sm" onClick={() => void load()}>
-              <RefreshCw size={14} className="mr-1.5" />
-              Refresh
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              disabled={isRefreshing}
+              onClick={() => void load(true)}
+            >
+              <RefreshCw size={14} className={`mr-1.5 ${isRefreshing ? 'animate-spin' : ''}`} />
+              {isRefreshing ? 'Refreshing...' : 'Refresh'}
             </Button>
             <Button
               variant="outline"
@@ -466,8 +501,16 @@ export function SuperAdminDashboard() {
         }
       />
 
-      {notice && <Alert variant="success">{notice}</Alert>}
-      {error && <Alert variant="error">{error}</Alert>}
+      {notice && (
+        <Alert variant="success" onDismiss={() => setNotice(null)}>
+          {notice}
+        </Alert>
+      )}
+      {error && (
+        <Alert variant="error" onDismiss={() => setError(null)}>
+          {error}
+        </Alert>
+      )}
 
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
         <MetricCard

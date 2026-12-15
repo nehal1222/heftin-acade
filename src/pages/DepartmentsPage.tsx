@@ -1,6 +1,6 @@
 
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { Plus, Search, RefreshCw, Pencil, Power } from 'lucide-react'
+import { Plus, Search, RefreshCw, Pencil, Power, Trash2 } from 'lucide-react'
 
 import { AppLayout } from '@/layouts/AppLayout'
 import { Button } from '@/components/ui/Button'
@@ -9,6 +9,7 @@ import { Alert } from '@/components/ui/Alert'
 import { Spinner } from '@/components/ui/Spinner'
 import { useAuth } from '@/contexts/useAuth'
 import { RIGHTS } from '@/lib/rights'
+import { academyWorkspaceService } from '@/services/academy-workspace.service'
 import { departmentService } from '@/services/department.service'
 import type { Department } from '@/services/department.service'
 import { getErrorMessage, getFieldErrors } from '@/lib/axios'
@@ -19,16 +20,19 @@ import { ConfirmDialog } from '@/components/ui/ConfirmDialog'
 import { getCeilingTier } from '@/lib/rights'
 
 export function DepartmentsPage() {
-  const { hasRight, user, subjects } = useAuth()
+  const { hasRight, user, access, subjects } = useAuth()
   const effectiveRights = user?.rights ?? []
   const ceilingTier = getCeilingTier(effectiveRights, { subjects })
   const canCreate = hasRight(RIGHTS.DEPARTMENTS_CREATE)
   const canEdit = hasRight(RIGHTS.DEPARTMENTS_EDIT)
   const canDeactivate = hasRight(RIGHTS.DEPARTMENTS_DEACTIVATE)
+  const canDelete =
+    hasRight(RIGHTS.DEPARTMENTS_DELETE) || access.org_admin || access.heftin_admin
 
   const [departments, setDepartments] = useState<Department[]>([])
   const [isLoading, setIsLoading] = useState(true)
   const [pageError, setPageError] = useState<string | null>(null)
+  const [pageNotice, setPageNotice] = useState<string | null>(null)
   const [apiState, setApiState] = useState<ApiStateKind>('loading')
 
   const [searchQuery, setSearchQuery] = useState('')
@@ -44,6 +48,8 @@ export function DepartmentsPage() {
   const [isSubmitting, setIsSubmitting] = useState(false)
   const [updatingId, setUpdatingId] = useState<string | null>(null)
   const [pendingDeactivate, setPendingDeactivate] = useState<Department | null>(null)
+  const [pendingDelete, setPendingDelete] = useState<Department | null>(null)
+  const [deleting, setDeleting] = useState(false)
 
   const loadDepartments = useCallback(async () => {
     setIsLoading(true)
@@ -206,6 +212,35 @@ export function DepartmentsPage() {
     }
   }
 
+  async function handleConfirmDelete() {
+    if (!pendingDelete || !canDelete) return
+    setDeleting(true)
+    setPageError(null)
+    try {
+      await departmentService.deleteDepartment(pendingDelete.id)
+      setDepartments((previous) =>
+        previous.filter((item) => item.id !== pendingDelete.id),
+      )
+      academyWorkspaceService.logActivity({
+        actor: user?.full_name || 'Admin',
+        actorId: user?.id,
+        actorEmail: user?.email,
+        orgId: user?.organization?.id,
+        role: access.heftin_admin ? 'Super Admin' : 'Organization Admin',
+        action: 'Deleted department',
+        target: pendingDelete.name,
+        category: 'organization',
+      })
+      setPageNotice(`Department "${pendingDelete.name}" deleted.`)
+      setPendingDelete(null)
+    } catch (error) {
+      setPageError(getErrorMessage(error, 'Failed to delete department.'))
+      setPendingDelete(null)
+    } finally {
+      setDeleting(false)
+    }
+  }
+
   return (
     <AppLayout>
       <div className="mx-auto max-w-6xl space-y-6">
@@ -257,6 +292,12 @@ export function DepartmentsPage() {
             )}
           </div>
         </div>
+
+        {pageNotice && (
+          <Alert variant="success" onDismiss={() => setPageNotice(null)}>
+            {pageNotice}
+          </Alert>
+        )}
 
         {/* Page Error */}
         {pageError && (
@@ -473,6 +514,19 @@ export function DepartmentsPage() {
                                   : 'Activate'}
                             </Button>
                           )}
+
+                          {canDelete && (
+                            <Button
+                              variant="ghost"
+                              size="sm"
+                              onClick={() => setPendingDelete(department)}
+                              title="Delete department"
+                              aria-label={`Delete ${department.name}`}
+                              className="text-danger hover:bg-danger/10 hover:text-danger"
+                            >
+                              <Trash2 size={14} />
+                            </Button>
+                          )}
                         </div>
                       </td>
                     </tr>
@@ -522,6 +576,21 @@ export function DepartmentsPage() {
         }
         confirmText="Deactivate"
         confirmVariant="danger"
+      />
+
+      <ConfirmDialog
+        open={Boolean(pendingDelete)}
+        onClose={() => !deleting && setPendingDelete(null)}
+        onConfirm={() => void handleConfirmDelete()}
+        title="Delete department?"
+        message={
+          pendingDelete
+            ? `Permanently remove "${pendingDelete.name}"? Any batches assigned to it will become unassigned.`
+            : ''
+        }
+        confirmText="Delete department"
+        confirmVariant="danger"
+        loading={deleting}
       />
     </AppLayout>
   )

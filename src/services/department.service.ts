@@ -81,4 +81,14 @@ export const departmentService = {
 
     return unwrapApiData<Department>(data)
   },
+
+  async deleteDepartment(id: string): Promise<void> {
+    if (developmentAuthService.shouldUseLocalStore(getAccessToken())) {
+      const { devAcademyMock } = await import('./dev/academy.mock')
+      devAcademyMock.deleteDepartment(id)
+      return
+    }
+
+    await api.delete(`/departments/${id}`)
+  },
 }

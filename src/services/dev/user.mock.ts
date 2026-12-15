@@ -32,8 +32,8 @@ export async function deactivateUser(id: string): Promise<UserDetail> {
   return devAcademyMock.setUserStatus(id, 'inactive')
 }
 
-export async function setPassword(_id: string, _password: string): Promise<void> {
-  // Handled locally in standalone frontend mode
+export async function setPassword(id: string, password: string): Promise<void> {
+  devAcademyMock.setUserPassword(id, password)
 }
 
 export async function sendResetLink(_id: string): Promise<void> {
@@ -50,4 +50,8 @@ export async function assignRole(id: string, roleId: string): Promise<void> {
 
 export async function revokeRole(id: string): Promise<void> {
   devAcademyMock.revokeUserRole(id)
+}
+
+export async function deleteUser(id: string): Promise<void> {
+  devAcademyMock.deleteUser(id)
 }

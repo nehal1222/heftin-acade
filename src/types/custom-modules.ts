@@ -37,10 +37,12 @@ export interface CustomModuleCreatePayload {
   name: string
   display_name: string
   description?: string | null
+  audience?: CustomModuleAudience
   rights: string[]
 }
 
 export interface CustomModuleUpdatePayload {
+  name?: string
   display_name: string
   description?: string | null
 }

@@ -24,6 +24,7 @@ export function ForgotPasswordPage() {
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({})
   const [serverError, setServerError] = useState('')
   const [success, setSuccess] = useState(false)
+  const [previewResetUrl, setPreviewResetUrl] = useState('')
   const [isSubmitting, setIsSubmitting] = useState(false)
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
@@ -38,7 +39,8 @@ export function ForgotPasswordPage() {
     }
     setIsSubmitting(true)
     try {
-      await authService.forgotPassword({ email: email.trim() })
+      const response = await authService.forgotPassword({ email: email.trim() })
+      setPreviewResetUrl(response.preview_reset_url ?? '')
       setSuccess(true)
     } catch (requestError) {
       setServerError(getErrorMessage(requestError, 'We could not send the reset email. Please try again.'))
@@ -61,13 +63,25 @@ export function ForgotPasswordPage() {
       maxWidthClass="max-w-[460px]"
     >
       {success ? (
-        <div className="space-y-6 pt-2 text-center" role="status">
+        <div className="space-y-4 pt-2 text-center" role="status">
           <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-primary-soft text-primary-dark">
             <CheckCircle2 size={24} aria-hidden="true" />
           </div>
+          {previewResetUrl && (
+            <Link
+              to={previewResetUrl}
+              className="inline-flex h-11 w-full items-center justify-center rounded-control bg-primary px-4 text-sm font-semibold text-primary-foreground transition-colors hover:bg-primary-dark"
+            >
+              Open reset password link
+            </Link>
+          )}
           <Link
             to={ROUTES.LOGIN}
-            className="inline-flex h-11 w-full items-center justify-center rounded-control bg-primary px-4 text-sm font-semibold text-primary-foreground transition-colors hover:bg-primary-dark"
+            className={
+              previewResetUrl
+                ? 'inline-flex h-11 w-full items-center justify-center rounded-control border border-border bg-card px-4 text-sm font-semibold text-foreground-strong transition-colors hover:bg-surface'
+                : 'inline-flex h-11 w-full items-center justify-center rounded-control bg-primary px-4 text-sm font-semibold text-primary-foreground transition-colors hover:bg-primary-dark'
+            }
           >
             Back to sign in
           </Link>
