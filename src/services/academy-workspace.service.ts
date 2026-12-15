@@ -132,6 +132,7 @@ export interface PlatformAdminRecord {
   scope: 'Full Platform' | 'Academies & Ceilings' | 'Leads & Support' | 'Exam Operations'
   isActive: boolean
   addedAt: string
+
 }
 
 export interface AcademyQuotaRecord {
@@ -360,7 +361,6 @@ const DEFAULT_ACTIVITY: ActivityEntry[] = [
     actor: 'Meera Nair',
     actorId: 'dev-individual',
     actorEmail: 'individual@heftin.edu',
-    orgId: 'heftin-academy-test-org',
     role: 'Individual Learner',
     action: 'Updated target exam preparation profile',
     target: 'UPSC CSE 2027',
@@ -811,36 +811,5 @@ export const academyWorkspaceService = {
   saveCustomCatalog(modules: ModuleOut[]): ModuleOut[] {
     write(KEYS.CUSTOM_CATALOG, modules)
     return modules
-  },
-
-  resetAllSampleData(): void {
-    try {
-      const keysToRemove: string[] = []
-      for (let i = 0; i < localStorage.length; i++) {
-        const k = localStorage.key(i)
-        if (!k) continue
-        if (
-          k.startsWith('heftin_local_backend_v1_') ||
-          k.startsWith('heftin_question_bank_') ||
-          k.startsWith('heftin_module_requests_') ||
-          k.startsWith('heftin_activity_log_') ||
-          k.startsWith('heftin_attendance_records_') ||
-          k.startsWith('heftin_workspace_settings_') ||
-          k.startsWith('heftin_platform_admins_') ||
-          k.startsWith('heftin_academy_quotas_') ||
-          k.startsWith('heftin_editable_catalog_') ||
-          k.startsWith('heftin_role_locks_') ||
-          k.startsWith('heftin_prelims_') ||
-          k.startsWith('heftin_mains_')
-        ) {
-          keysToRemove.push(k)
-        }
-      }
-      for (const k of keysToRemove) {
-        localStorage.removeItem(k)
-      }
-    } catch {
-      // Ignore storage access errors
-    }
   },
 }

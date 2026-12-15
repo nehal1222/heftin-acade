@@ -24,6 +24,7 @@ import {
   StatusPill,
   WorkspaceHeader,
 } from '@/components/dashboard/DashboardPrimitives'
+import { BatchAccessSection, type BatchAccessMode } from '@/components/profile/BatchAccessSection'
 import { useAuth } from '@/contexts/useAuth'
 import { getErrorMessage } from '@/lib/axios'
 import { ROUTES } from '@/lib/constants'
@@ -38,11 +39,25 @@ import { academyWorkspaceService, type WorkspaceSettings } from '@/services/acad
 import { authService } from '@/services/auth.service'
 import { developmentAuthService } from '@/services/development-auth.service'
 
+
+
+
+
+
 export function SettingsPage() {
   const { user, access, reloadMe } = useAuth()
   const isAdmin = access.heftin_admin || access.org_admin
   const isLearner = access.student || user?.role?.name === 'individual'
   const isOrgStudent = access.student && Boolean(user?.organization)
+  const batchAccessMode: BatchAccessMode | null = !user?.organization
+    ? null
+    : access.student
+      ? 'student'
+      : access.org_admin
+        ? 'org_admin'
+        : !access.heftin_admin
+          ? 'faculty'
+          : null
   const isDemoMode = developmentAuthService.isAccessToken(getAccessToken())
 
   const [settings, setSettings] = useState<WorkspaceSettings>(() =>
@@ -188,12 +203,6 @@ export function SettingsPage() {
     }
   }
 
-  function handleConfirmResetDemo() {
-    academyWorkspaceService.resetAllSampleData()
-    setResetConfirmOpen(false)
-    window.location.reload()
-  }
-
   const initials =
     (user?.full_name || user?.email || 'U')
       .split(/\s+/)
@@ -208,27 +217,7 @@ export function SettingsPage() {
           initials={initials}
           title="My profile"
           subtitle="Account security, attendance summary, activity history, and workspace preferences."
-          actions={
-            <div className="flex flex-wrap items-center gap-3">
-              {(isDemoMode || isAdmin) && (
-                <Button
-                  variant="outline"
-                  size="sm"
-                  onClick={() => setResetConfirmOpen(true)}
-                >
-                  <RotateCcw size={14} className="mr-1.5" />
-                  Reset Sample Data
-                </Button>
-              )}
-              <Link
-                to={ROUTES.CHANGE_PASSWORD}
-                className="inline-flex h-9 items-center gap-2 rounded-md border border-border bg-card px-4 text-sm font-medium text-foreground hover:bg-surface"
-              >
-                <KeyRound size={14} className="text-primary" aria-hidden="true" />
-                Change password
-              </Link>
-            </div>
-          }
+
         />
 
         {saved && <Alert variant="success">Settings saved.</Alert>}
@@ -292,6 +281,14 @@ export function SettingsPage() {
             </Link>
           </div>
         </Card>
+
+        {batchAccessMode && (
+          <BatchAccessSection
+            mode={batchAccessMode}
+            surface="profile"
+            onAccessChange={() => setActivityTick((t) => t + 1)}
+          />
+        )}
 
         {isOrgStudent && (
           <Card className="space-y-5 p-6 sm:p-7">
@@ -434,21 +431,7 @@ export function SettingsPage() {
                     required
                   />
                 </FormField>
-                <FormField
-                  label="Study hours / week *"
-                  htmlFor="prof-hours"
-                  error={profileErrors.study_hours_per_week}
-                >
-                  <Input
-                    id="prof-hours"
-                    type="number"
-                    min={1}
-                    max={100}
-                    value={studyHours}
-                    onChange={(e) => setStudyHours(e.target.value)}
-                    required
-                  />
-                </FormField>
+  
               </div>
 
               <div className="space-y-2.5">
@@ -641,15 +624,6 @@ export function SettingsPage() {
         </Card>
       </div>
 
-      <ConfirmDialog
-        open={resetConfirmOpen}
-        onClose={() => setResetConfirmOpen(false)}
-        onConfirm={handleConfirmResetDemo}
-        title="Reset sample data?"
-        message="This restores all demo organizations, roles, custom modules, question banks, attendance records, module requests, and activity logs back to their clean initial state. Your current login session will stay active."
-        confirmText="Reset sample data"
-        confirmVariant="danger"
-      />
     </AppLayout>
   )
 }

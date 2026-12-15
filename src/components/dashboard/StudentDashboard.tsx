@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react'
 import { Link } from 'react-router-dom'
-import { BookOpen, CalendarCheck2, CheckCircle2, Clock, Flag } from 'lucide-react'
+import { BookOpen, CalendarCheck2, CheckCircle2, Clock, Flag, Plus } from 'lucide-react'
 import { Alert } from '@/components/ui/Alert'
 import { AsyncState } from '@/components/ui/AsyncState'
 import { Button } from '@/components/ui/Button'
@@ -25,11 +25,13 @@ import {
   WorkspaceTabs,
 } from '@/components/dashboard/DashboardPrimitives'
 import { MainsExamWorkspace } from '@/components/exams/MainsExamWorkspace'
+import { BatchAccessSection } from '@/components/profile/BatchAccessSection'
 import { useAuth } from '@/contexts/useAuth'
 import { ACADEMY_ROUTES } from '@/lib/academy-routes'
 import { computeSubjectAccuracy, scorePrelimsAttempt } from '@/lib/dashboard-view'
 import { getCeilingTier, RIGHTS } from '@/lib/rights'
 import { academyWorkspaceService } from '@/services/academy-workspace.service'
+import { batchAccessService } from '@/services/batch-access.service'
 import { dashboardService } from '@/services/dashboard.service'
 import type {
   PrelimsAttemptRecord,
@@ -38,8 +40,7 @@ import type {
   StudentStudyGoal,
   StudyMaterialItem,
 } from '@/types/dashboard'
-
-type StudentTab = 'exams' | 'mains' | 'materials' | 'performance'
+type StudentTab = 'exams' | 'mains' | 'materials' | 'batches' | 'performance'
 
 function formatClock(totalSeconds: number): string {
   const mins = Math.floor(totalSeconds / 60)
@@ -48,7 +49,8 @@ function formatClock(totalSeconds: number): string {
 }
 
 export function StudentDashboard() {
-  const { user, subjects, hasRight } = useAuth()
+
+  const { user, subjects, scopes, hasRight } = useAuth()
   const rights = useMemo(() => user?.rights ?? [], [user?.rights])
   const isIndividual = !user?.organization
   const ceilingTier = isIndividual ? 'full' : getCeilingTier(rights, { subjects })
@@ -66,6 +68,30 @@ export function StudentDashboard() {
   )
 
   const [tab, setTab] = useState<StudentTab>('exams')
+  const [batchAccessTick, setBatchAccessTick] = useState(0)
+  const [openAddBatch, setOpenAddBatch] = useState(false)
+
+  const studentBatches = useMemo(() => {
+    void batchAccessTick
+    return isIndividual
+      ? []
+      : batchAccessService.getForStudent({
+          userId: user?.id,
+          email: user?.email,
+          scopes,
+          orgId: user?.organization?.id,
+          orgName: user?.organization?.display_name || user?.organization?.name,
+        })
+  }, [
+    batchAccessTick,
+    isIndividual,
+    user?.id,
+    user?.email,
+    scopes,
+    user?.organization?.id,
+    user?.organization?.display_name,
+    user?.organization?.name,
+  ])
   const [exams, setExams] = useState<PrelimsExam[]>(() => dashboardService.getPrelimsExams())
   const [attempts, setAttempts] = useState<PrelimsAttemptRecord[]>(() =>
     dashboardService.getStudentAttemptHistory(),
@@ -234,6 +260,9 @@ export function StudentDashboard() {
     ...(canViewMaterials
       ? [{ id: 'materials' as const, label: 'Study Material', count: materials.length }]
       : []),
+    ...(!isIndividual
+      ? [{ id: 'batches' as const, label: 'My Batches', count: studentBatches.length }]
+      : []),
     { id: 'performance', label: 'Performance', count: attempts.length },
   ]
 
@@ -259,6 +288,50 @@ export function StudentDashboard() {
         ]}
       />
 
+      {!isIndividual && tab !== 'batches' && (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border bg-card px-4 py-3 text-xs">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="font-semibold text-foreground-strong">Active batch access:</span>
+            {studentBatches.length === 0 ? (
+              <span className="text-muted">No batch assigned yet</span>
+            ) : (
+              studentBatches.map((batch) => (
+                <span
+                  key={batch.batchId}
+                  className="inline-flex items-center rounded-md border border-border bg-surface px-2.5 py-1 font-medium text-foreground"
+                >
+                  {batch.batchName}
+                </span>
+              ))
+            )}
+          </div>
+          <div className="flex items-center gap-2.5">
+            <Button
+              type="button"
+              size="sm"
+              variant="primary"
+              onClick={() => {
+                setOpenAddBatch(true)
+                setTab('batches')
+              }}
+            >
+              <Plus size={14} className="mr-1" />
+              Add Batch
+            </Button>
+            <button
+              type="button"
+              onClick={() => {
+                setOpenAddBatch(false)
+                setTab('batches')
+              }}
+              className="font-semibold text-primary hover:underline"
+            >
+              View batches &amp; faculty
+            </button>
+          </div>
+        </div>
+      )}
+
       {ceilingTier === 'empty' && (
         <CeilingNotice
           rights={rights}
@@ -270,7 +343,23 @@ export function StudentDashboard() {
 
       {ceilingTier !== 'empty' && (
         <>
-          <WorkspaceTabs tabs={tabs} active={tab} onChange={setTab} />
+          <WorkspaceTabs
+            tabs={tabs}
+            active={tab}
+            onChange={(nextTab) => {
+              if (nextTab !== 'batches') setOpenAddBatch(false)
+              setTab(nextTab)
+            }}
+          />
+
+          {tab === 'batches' && !isIndividual && (
+            <BatchAccessSection
+              mode="student"
+              surface="dashboard"
+              defaultAddOpen={openAddBatch}
+              onAccessChange={() => setBatchAccessTick((t) => t + 1)}
+            />
+          )}
 
           {tab === 'mains' && canTakePrelims && <MainsExamWorkspace canManage={false} />}
 
