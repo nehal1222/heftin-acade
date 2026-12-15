@@ -72,9 +72,6 @@ const ModuleRequestsPage = lazy(() =>
 const NotFoundPage = lazy(() =>
   import('@/pages/NotFoundPage').then((m) => ({ default: m.NotFoundPage })),
 )
-const OnboardingRequestPage = lazy(() =>
-  import('@/pages/OnboardingRequestPage').then((m) => ({ default: m.OnboardingRequestPage })),
-)
 const OrgAdminPage = lazy(() =>
   import('@/pages/OrgAdminPage').then((m) => ({ default: m.OrgAdminPage })),
 )
@@ -218,7 +215,7 @@ export function AppRouter() {
         <Route path="/session-lifecycle" element={<Navigate to={ROUTES.SESSION_ERROR} replace />} />
         <Route path={ROUTES.SIGNUP} element={<SignupPage />} />
         <Route path={ROUTES.CONTACT} element={<ContactPage />} />
-        <Route path={ROUTES.REQUEST_ACCESS} element={<OnboardingRequestPage />} />
+        <Route path={ROUTES.REQUEST_ACCESS} element={<Navigate to={ROUTES.LOGIN} replace />} />
         <Route path={ROUTES.SESSION_ERROR} element={<SessionErrorPage />} />
 
         <Route element={<ProtectedRoute />}>

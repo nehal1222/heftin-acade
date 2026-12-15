@@ -1,3 +1,4 @@
+import axios from 'axios'
 import api from '@/lib/axios'
 import {
   buildLogoutPayload,
@@ -31,15 +32,20 @@ type GetMeOptions = {
 export const authService = {
   async login(payload: LoginRequest): Promise<AuthLoginPayload> {
     const hasBackendApi = Boolean(APP_ENV.apiBaseUrl)
+    const isDevMode = !APP_ENV.isStaging && !APP_ENV.isProduction
 
-    // When a real backend API URL is configured, authenticate against it first.
     if (hasBackendApi) {
       try {
         const { data } = await api.post('/auth/login', payload, { skipAuth: true })
         return normalizeLoginEnvelope(data).data
       } catch (backendError) {
-        if (developmentAuthService.isEnabled()) {
-          const fallbackResponse = developmentAuthService.login(payload)
+        const isUnreachable =
+          axios.isAxiosError(backendError) &&
+          (backendError.code === 'ERR_NETWORK' || !backendError.response)
+        if (developmentAuthService.isEnabled() || (isDevMode && isUnreachable)) {
+          const fallbackResponse = developmentAuthService.login(payload, {
+            allowDevFallback: isDevMode && isUnreachable,
+          })
           if (fallbackResponse) {
             return normalizeLoginEnvelope(fallbackResponse).data
           }
@@ -48,9 +54,10 @@ export const authService = {
       }
     }
 
-    // Standalone / preview mode (no backend API URL configured)
-    if (developmentAuthService.isEnabled()) {
-      const developmentResponse = developmentAuthService.login(payload)
+    if (developmentAuthService.isEnabled() || isDevMode) {
+      const developmentResponse = developmentAuthService.login(payload, {
+        allowDevFallback: isDevMode,
+      })
       if (developmentResponse) {
         return normalizeLoginEnvelope(developmentResponse).data
       }

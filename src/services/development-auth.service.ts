@@ -81,6 +81,10 @@ function isEnabled() {
   return APP_ENV.enableTestAuth
 }
 
+function isDevelopmentRuntime() {
+  return !APP_ENV.isStaging && !APP_ENV.isProduction
+}
+
 function toRightGroups(codes: readonly string[]): AuthRightGroup[] {
   if (codes.length === 0) return []
   return [
@@ -719,8 +723,8 @@ function applyOverrides(account: DevelopmentAccount): DevelopmentAccount {
   }
 }
 
-function getAccounts(): DevelopmentAccount[] {
-  if (!isEnabled()) return []
+function getAccounts(allowDevFallback = false): DevelopmentAccount[] {
+  if (!isEnabled() && !(allowDevFallback && isDevelopmentRuntime())) return []
   if (!cachedSeeded) {
     cachedSeeded = buildSeededAccounts()
   }
@@ -736,7 +740,7 @@ function getAccounts(): DevelopmentAccount[] {
 function findAccountByToken(token: string | null | undefined, prefix: string) {
   if (!token?.startsWith(prefix)) return undefined
   const userId = token.slice(prefix.length)
-  return getAccounts().find((account) => account.user.id === userId)
+  return getAccounts(true).find((account) => account.user.id === userId)
 }
 
 function createLoginPayload(account: DevelopmentAccount): AuthEnvelope<AuthLoginPayload> {
@@ -779,9 +783,12 @@ export const developmentAuthService = {
     return account ? { login: account.login, password: account.password } : null
   },
 
-  login(payload: LoginRequest): AuthEnvelope<AuthLoginPayload> | null {
+  login(
+    payload: LoginRequest,
+    options?: { allowDevFallback?: boolean },
+  ): AuthEnvelope<AuthLoginPayload> | null {
     const normalizedLogin = payload.login.trim().toLocaleLowerCase()
-    const accounts = getAccounts()
+    const accounts = getAccounts(Boolean(options?.allowDevFallback))
     const exactMatch = accounts.find(
       (candidate) =>
         matchesLoginIdentifier(candidate.login, candidate.user.mobile, payload.login) &&

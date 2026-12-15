@@ -88,3 +88,349 @@
     gap: 6px !important;
   }
 }
+
+/* Always-visible Login & Sign Up quick actions for viewports <= 1120px */
+.nav-mobile-right {
+  display: none !important;
+}
+@media (max-width: 1120px) {
+  .nav-mobile-right {
+    display: inline-flex !important;
+    align-items: center !important;
+    gap: 10px !important;
+    flex-shrink: 0 !important;
+  }
+  .nav-compact-actions {
+    display: inline-flex !important;
+    align-items: center !important;
+    gap: 8px !important;
+  }
+  .nav-compact-login {
+    display: inline-flex !important;
+    align-items: center !important;
+    justify-content: center !important;
+    padding: 7px 14px !important;
+    border-radius: 9999px !important;
+    background: #00828e14 !important;
+    border: 1.5px solid rgba(0, 130, 142, 0.28) !important;
+    color: var(--primary-teal, #00828e) !important;
+    font-size: 13px !important;
+    font-weight: 700 !important;
+    line-height: 1.2 !important;
+    text-decoration: none !important;
+    white-space: nowrap !important;
+    transition: all 0.2s ease !important;
+  }
+  .nav-compact-login:hover {
+    background: #00828e26 !important;
+    border-color: var(--primary-teal, #00828e) !important;
+  }
+  .nav-compact-signup {
+    display: inline-flex !important;
+    align-items: center !important;
+    justify-content: center !important;
+    padding: 8px 16px !important;
+    border-radius: 9999px !important;
+    background: var(--primary-teal, #00828e) !important;
+    border: 1.5px solid var(--primary-teal, #00828e) !important;
+    color: #ffffff !important;
+    font-size: 13px !important;
+    font-weight: 700 !important;
+    line-height: 1.2 !important;
+    text-decoration: none !important;
+    white-space: nowrap !important;
+    box-shadow: 0 6px 16px -4px #00828e66 !important;
+    transition: all 0.2s ease !important;
+  }
+  .nav-compact-signup:hover {
+    background: var(--primary-teal-hover, #006f79) !important;
+    border-color: var(--primary-teal-hover, #006f79) !important;
+  }
+  .nav-compact-workspace {
+    display: inline-flex !important;
+    align-items: center !important;
+    justify-content: center !important;
+    padding: 8px 14px !important;
+    border-radius: 9999px !important;
+    background: #00484e !important;
+    color: #ffffff !important;
+    font-size: 12.5px !important;
+    font-weight: 700 !important;
+    line-height: 1.2 !important;
+    text-decoration: none !important;
+    white-space: nowrap !important;
+  }
+}
+@media (max-width: 560px) {
+  .nav-compact-workspace {
+    display: none !important;
+  }
+  .nav-compact-login,
+  .nav-compact-signup {
+    padding: 6px 11px !important;
+    font-size: 12px !important;
+  }
+  .nav-mobile-right {
+    gap: 6px !important;
+  }
+  .nav-compact-actions {
+    gap: 6px !important;
+  }
+}
+
+/* Extended landing page hero section height & balanced vertical rhythm */
+.landing-page-root .hero {
+  display: flex !important;
+  flex-direction: column !important;
+  align-items: center !important;
+  justify-content: center !important;
+  min-height: max(860px, calc(100vh - 64px)) !important;
+  padding: 250px 0 230px !important;
+}
+
+.landing-page-root .hero h1 {
+  margin-bottom: 30px !important;
+}
+
+.landing-page-root .hero p {
+  margin-bottom: 48px !important;
+}
+
+@media (max-width: 1024px) {
+  .landing-page-root .hero {
+    min-height: 760px !important;
+    padding: 200px 0 180px !important;
+  }
+}
+
+@media (max-width: 767px) {
+  .landing-page-root .hero {
+    min-height: 640px !important;
+    padding: 165px 0 135px !important;
+  }
+
+  .landing-page-root .hero p {
+    margin-top: 20px !important;
+    margin-bottom: 36px !important;
+  }
+}
+
+@media (max-width: 360px) {
+  .landing-page-root .hero {
+    min-height: 580px !important;
+    padding: 140px 0 110px !important;
+  }
+}
+
+@media (max-height: 500px) and (orientation: landscape) {
+  .landing-page-root .hero {
+    min-height: 460px !important;
+    padding: 110px 0 80px !important;
+  }
+}
+
+/* Section 01 (The Merit List Formula): Clean alternating write-up cards along timeline */
+.landing-page-root .timeline-alt-track::after {
+  display: none !important;
+  content: none !important;
+  animation: none !important;
+}
+
+.landing-page-root .timeline-alt-track::before {
+  animation: none !important;
+  background: linear-gradient(180deg, rgba(0, 130, 142, 0.22) 0%, #00828e 50%, rgba(0, 130, 142, 0.22) 100%) !important;
+  box-shadow: none !important;
+}
+
+.landing-page-root .timeline-alt-row {
+  margin-bottom: 64px;
+}
+
+.landing-page-root .timeline-alt-row:last-child {
+  margin-bottom: 0;
+}
+
+@media (max-width: 1024px) {
+  .landing-page-root .timeline-col-left:empty,
+  .landing-page-root .timeline-col-right:empty {
+    display: none !important;
+  }
+}
+
+/* Section 07 (Proven in Merit Lists): Editorial candidate outcomes & metrics grid */
+.landing-page-root .merit-proof-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr) minmax(0, 1fr);
+  gap: 22px;
+  margin-top: 52px;
+  align-items: stretch;
+  text-align: left;
+}
+
+.landing-page-root .merit-card {
+  border-radius: 22px;
+  padding: 30px 28px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 20px;
+}
+
+.landing-page-root .merit-card-featured {
+  grid-row: 1 / 3;
+  background: linear-gradient(155deg, #003439 0%, #00555d 100%);
+  color: #ffffff;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  padding: 36px 34px;
+}
+
+.landing-page-root .merit-card-featured .merit-card-kicker {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: #99cdd2;
+  letter-spacing: 0.02em;
+}
+
+.landing-page-root .merit-card-featured .merit-card-quote {
+  margin: 0;
+  font-family: 'Plus Jakarta Sans', system-ui, sans-serif;
+  font-size: clamp(20px, 2vw, 24px);
+  font-weight: 600;
+  line-height: 1.45;
+  color: #ffffff;
+}
+
+.landing-page-root .merit-card-featured .merit-card-author strong {
+  display: block;
+  font-size: 15px;
+  font-weight: 700;
+  color: #ffffff;
+}
+
+.landing-page-root .merit-card-featured .merit-card-author span {
+  display: block;
+  margin-top: 2px;
+  font-size: 13px;
+  color: rgba(255, 255, 255, 0.72);
+}
+
+.landing-page-root .merit-card-stats {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 14px;
+  padding-top: 22px;
+  border-top: 1px solid rgba(255, 255, 255, 0.16);
+}
+
+.landing-page-root .merit-card-stats strong {
+  display: block;
+  font-size: 17px;
+  font-weight: 800;
+  color: #ffffff;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.2;
+}
+
+.landing-page-root .merit-card-stats span {
+  display: block;
+  margin-top: 4px;
+  font-size: 11.5px;
+  color: rgba(255, 255, 255, 0.72);
+  line-height: 1.35;
+}
+
+.landing-page-root .merit-card-voice {
+  background: #ffffff;
+  border: 1.5px solid rgba(0, 130, 142, 0.2);
+  color: #003439;
+  box-shadow: 0 16px 36px -26px rgba(0, 72, 78, 0.22);
+}
+
+.landing-page-root .merit-card-voice .merit-card-kicker {
+  font-size: 12px;
+  font-weight: 700;
+  color: #00828e;
+  font-variant-numeric: tabular-nums;
+}
+
+.landing-page-root .merit-card-voice .merit-card-quote {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 500;
+  line-height: 1.6;
+  color: #0f172a;
+}
+
+.landing-page-root .merit-card-voice .merit-card-author strong {
+  display: block;
+  font-size: 14px;
+  font-weight: 700;
+  color: #003439;
+}
+
+.landing-page-root .merit-card-voice .merit-card-author span {
+  display: block;
+  margin-top: 2px;
+  font-size: 12.5px;
+  color: #64748b;
+}
+
+.landing-page-root .merit-card-metric {
+  background: linear-gradient(145deg, #f3fafb 0%, #ffffff 100%);
+  border: 1.5px solid rgba(0, 130, 142, 0.22);
+  justify-content: center;
+  align-items: flex-start;
+  gap: 8px;
+}
+
+.landing-page-root .merit-card-metric b {
+  display: block;
+  font-family: 'Plus Jakarta Sans', system-ui, sans-serif;
+  font-size: clamp(40px, 4vw, 54px);
+  font-weight: 800;
+  line-height: 1;
+  color: #00828e;
+  font-variant-numeric: tabular-nums;
+}
+
+.landing-page-root .merit-card-metric span {
+  font-size: 15.5px;
+  font-weight: 600;
+  color: #334155;
+  line-height: 1.35;
+}
+
+@media (max-width: 1024px) {
+  .landing-page-root .merit-proof-grid {
+    grid-template-columns: 1fr 1fr;
+  }
+
+  .landing-page-root .merit-card-featured {
+    grid-column: 1 / -1;
+    grid-row: auto;
+  }
+}
+
+@media (max-width: 640px) {
+  .landing-page-root .merit-proof-grid {
+    grid-template-columns: 1fr;
+    gap: 16px;
+  }
+
+  .landing-page-root .merit-card,
+  .landing-page-root .merit-card-featured {
+    padding: 24px 22px;
+  }
+
+  .landing-page-root .merit-card-stats {
+    grid-template-columns: 1fr;
+    gap: 12px;
+  }
+}
+
+/* Preserve position: sticky across app shells while preventing horizontal overflow */
+html,
+body,
+#root {
+  overflow-x: clip !important;
+}

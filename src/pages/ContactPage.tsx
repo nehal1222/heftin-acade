@@ -25,10 +25,6 @@ export function ContactPage() {
             <ContactRequestForm />
           </div>
         </section>
-
-        <p className="mt-5 text-center text-caption text-muted">
-          Looking for institute access? <Link to={ROUTES.REQUEST_ACCESS} className="font-semibold text-primary hover:text-primary-dark">Open the institute form</Link>
-        </p>
       </div>
     </main>
   )

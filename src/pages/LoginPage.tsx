@@ -217,32 +217,6 @@ export function LoginPage() {
           </Button>
         </div>
 
-        {showQuickLogin && (
-          <div className="space-y-2.5 rounded-xl border border-border bg-surface p-3.5">
-            <div className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-muted">
-              <ShieldCheck size={13} className="text-primary" aria-hidden="true" />
-              <span>Quick workspace sign-in</span>
-            </div>
-            <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
-              {DEMO_ROLE_PRESETS.map((preset) => (
-                <button
-                  key={preset.key}
-                  type="button"
-                  disabled={isSubmitting || Boolean(quickRoleLoading)}
-                  onClick={() => void handleQuickSignIn(preset.key)}
-                  title={`${preset.login} / ${preset.password}`}
-                  className="flex flex-col items-start rounded-lg border border-border bg-card px-2.5 py-2 text-left transition-colors hover:border-primary/50 hover:bg-primary-soft/30 disabled:cursor-not-allowed disabled:opacity-60"
-                >
-                  <span className="text-xs font-semibold text-foreground-strong">
-                    {quickRoleLoading === preset.key ? 'Signing in...' : preset.label}
-                  </span>
-                  <span className="w-full truncate text-[10px] text-muted">{preset.login}</span>
-                </button>
-              ))}
-            </div>
-          </div>
-        )}
-
         <p className="border-t border-border pt-5 text-center text-xs text-muted">
           New learner?{' '}
           <Link

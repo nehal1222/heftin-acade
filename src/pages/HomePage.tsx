@@ -6,7 +6,6 @@ import '@/landing.css'
 import { CATEGORY_THUMBNAILS, BRAND_LOGO_SRC } from './landingImages'
 
 const SIGNUP_ROUTE = (ROUTES as Record<string, string>).SIGNUP || '/signup'
-const REQUEST_ACCESS_ROUTE = (ROUTES as Record<string, string>).REQUEST_ACCESS || '/request-access'
 const WORKSPACE_ROUTE = (ROUTES as Record<string, string>).WORKSPACE || ROUTES.DASHBOARD || '/dashboard'
 
 interface ExamCardData {
@@ -1396,9 +1395,6 @@ export function HomePage() {
               </li>
               <li>
                 <a href="#company">The Heftin Standard</a>
-              </li>
-              <li>
-                <Link to={REQUEST_ACCESS_ROUTE}>Request Access</Link>
               </li>
               <li>
                 <Link to={ROUTES.CONTACT}>Contact</Link>
