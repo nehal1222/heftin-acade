@@ -1,6 +1,5 @@
-
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { Plus, Search, RefreshCw, Pencil } from 'lucide-react'
+import { Plus, Search, RefreshCw, Pencil, Users, Trash2, X } from 'lucide-react'
 
 import { AppLayout } from '@/layouts/AppLayout'
 import { Button } from '@/components/ui/Button'
@@ -12,6 +11,8 @@ import { RIGHTS } from '@/lib/rights'
 
 import { batchService } from '@/services/batch.service'
 import type { Batch } from '@/services/batch.service'
+import { batchMembersService } from '@/services/batch-members.service'
+import type { BatchMember } from '@/types/batch-members'
 import { departmentService } from '@/services/department.service'
 import type { Department } from '@/services/department.service'
 import { getErrorMessage, getFieldErrors } from '@/lib/axios'
@@ -29,6 +30,10 @@ export function BatchesPage() {
   const canCreate = hasRight(RIGHTS.BATCHES_CREATE)
   const canEdit = hasRight(RIGHTS.BATCHES_EDIT)
   const canDeactivate = hasRight(RIGHTS.BATCHES_DEACTIVATE)
+  const canEnrollStudents =
+    hasRight(RIGHTS.BATCHES_ENROLL_STUDENTS) || hasRight(RIGHTS.BATCHES_EDIT)
+  const canRemoveStudents =
+    hasRight(RIGHTS.BATCHES_REMOVE_STUDENTS) || hasRight(RIGHTS.BATCHES_EDIT)
 
   const [batches, setBatches] = useState<Batch[]>([])
   const [departments, setDepartments] = useState<Department[]>([])
@@ -53,6 +58,15 @@ export function BatchesPage() {
     null,
   )
   const [pendingDeactivate, setPendingDeactivate] = useState<Batch | null>(null)
+
+  // Batch members modal state
+  const [selectedBatch, setSelectedBatch] = useState<Batch | null>(null)
+  const [members, setMembers] = useState<BatchMember[]>([])
+  const [isLoadingMembers, setIsLoadingMembers] = useState(false)
+  const [membersError, setMembersError] = useState<string | null>(null)
+  const [studentIdsInput, setStudentIdsInput] = useState('')
+  const [isEnrolling, setIsEnrolling] = useState(false)
+  const [removingUserId, setRemovingUserId] = useState<string | null>(null)
 
   const loadData = useCallback(async () => {
     setIsLoading(true)
@@ -85,6 +99,80 @@ export function BatchesPage() {
   useEffect(() => {
     void loadData()
   }, [loadData])
+
+  const loadBatchMembers = useCallback(async (batchId: string) => {
+    setIsLoadingMembers(true)
+    setMembersError(null)
+
+    try {
+      const list = await batchMembersService.listAllBatchMembers(batchId)
+      setMembers(list)
+    } catch (error) {
+      setMembersError(getErrorMessage(error, 'Failed to load batch members.'))
+    } finally {
+      setIsLoadingMembers(false)
+    }
+  }, [])
+
+  function openMembersPanel(batch: Batch) {
+    setSelectedBatch(batch)
+    setStudentIdsInput('')
+    setMembersError(null)
+    void loadBatchMembers(batch.id)
+  }
+
+  function closeMembersPanel() {
+    setSelectedBatch(null)
+    setMembers([])
+    setStudentIdsInput('')
+    setMembersError(null)
+  }
+
+  async function handleEnrollStudents(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    if (!selectedBatch || !canEnrollStudents) return
+
+    const userIds = studentIdsInput
+      .split(/[\s,]+/)
+      .map((id) => id.trim())
+      .filter(Boolean)
+
+    if (userIds.length === 0) {
+      setMembersError('Enter at least one student user ID.')
+      return
+    }
+
+    setIsEnrolling(true)
+    setMembersError(null)
+
+    try {
+      await batchMembersService.enrollStudents(selectedBatch.id, {
+        user_ids: userIds,
+      })
+      setStudentIdsInput('')
+      await loadBatchMembers(selectedBatch.id)
+    } catch (error) {
+      setMembersError(getErrorMessage(error, 'Failed to enroll students.'))
+    } finally {
+      setIsEnrolling(false)
+    }
+  }
+
+  async function handleRemoveMember(userId: string) {
+    if (!selectedBatch || !canRemoveStudents) return
+
+    setRemovingUserId(userId)
+    setMembersError(null)
+
+    try {
+      await batchMembersService.removeStudent(selectedBatch.id, userId)
+      setMembers((prev) => prev.filter((member) => member.user_id !== userId))
+    } catch (error) {
+      setMembersError(getErrorMessage(error, 'Failed to remove student.'))
+    } finally {
+      setRemovingUserId(null)
+    }
+  }
 
   const filteredBatches = useMemo(() => {
     const query = searchQuery.trim().toLowerCase()
@@ -415,6 +503,112 @@ export function BatchesPage() {
           </form>
         )}
 
+        {selectedBatch && (
+          <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
+            <div className="w-full max-w-2xl space-y-4 rounded-card border border-border bg-surface-elevated p-6 shadow-lg">
+              <div className="flex items-center justify-between gap-4 border-b border-border/70 pb-3">
+                <div>
+                  <h2 className="text-base font-semibold text-foreground-strong">
+                    Batch Members — {selectedBatch.name}
+                  </h2>
+                  <p className="mt-0.5 text-xs text-muted">
+                    View enrolled students, add student user IDs, or remove members.
+                  </p>
+                </div>
+
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={closeMembersPanel}
+                >
+                  <X size={14} className="mr-1" />
+                  Close
+                </Button>
+              </div>
+
+              {membersError && (
+                <Alert variant="error" title="Members Error">
+                  {membersError}
+                </Alert>
+              )}
+
+              {canEnrollStudents && (
+                <form
+                  onSubmit={(event) => void handleEnrollStudents(event)}
+                  className="flex flex-col gap-2 sm:flex-row sm:items-center"
+                >
+                  <Input
+                    type="text"
+                    placeholder="Enter student user IDs (comma or space separated)"
+                    value={studentIdsInput}
+                    onChange={(event) => setStudentIdsInput(event.target.value)}
+                    disabled={isEnrolling}
+                    className="h-9 flex-1 text-xs"
+                  />
+                  <Button
+                    type="submit"
+                    variant="primary"
+                    size="sm"
+                    disabled={isEnrolling}
+                  >
+                    {isEnrolling ? 'Enrolling...' : 'Enroll Students'}
+                  </Button>
+                </form>
+              )}
+
+              <div className="max-h-72 overflow-y-auto">
+                {isLoadingMembers ? (
+                  <div className="flex items-center justify-center py-8 text-xs text-muted">
+                    <Spinner size="sm" className="mr-2 text-primary" />
+                    Loading members...
+                  </div>
+                ) : members.length === 0 ? (
+                  <p className="py-6 text-center text-xs text-muted">
+                    No students enrolled in this batch yet.
+                  </p>
+                ) : (
+                  <div className="divide-y divide-border/70 rounded-control border border-border/70">
+                    {members.map((member) => (
+                      <div
+                        key={member.id}
+                        className="flex items-center justify-between gap-3 px-4 py-2.5 text-xs"
+                      >
+                        <div>
+                          <span className="font-semibold text-foreground">
+                            {member.user_id}
+                          </span>
+                          <span className="ml-3 text-muted">
+                            Enrolled:{' '}
+                            {new Date(member.enrolled_at).toLocaleDateString()}
+                          </span>
+                        </div>
+
+                        {canRemoveStudents && (
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            onClick={() =>
+                              void handleRemoveMember(member.user_id)
+                            }
+                            disabled={removingUserId === member.user_id}
+                          >
+                            <Trash2 size={13} className="mr-1" />
+                            {removingUserId === member.user_id
+                              ? 'Removing...'
+                              : 'Remove'}
+                          </Button>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            </div>
+          </div>
+        )}
+
         <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
           <div className="relative w-full sm:w-72">
             <Search
@@ -520,6 +714,16 @@ export function BatchesPage() {
 
                       <td className="px-5 py-4">
                         <div className="flex flex-wrap justify-end gap-2">
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            onClick={() => openMembersPanel(batch)}
+                            disabled={isUpdatingStatusId === batch.id}
+                          >
+                            <Users size={13} className="mr-1.5" />
+                            Members
+                          </Button>
+
                           {canEdit && (
                             <Button
                               variant="outline"

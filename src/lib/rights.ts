@@ -16,6 +16,8 @@ export const RIGHTS = {
   BATCHES_CREATE: 'batches.create',
   BATCHES_EDIT: 'batches.edit',
   BATCHES_DEACTIVATE: 'batches.deactivate',
+  BATCHES_ENROLL_STUDENTS: 'batches.enroll_students',
+  BATCHES_REMOVE_STUDENTS: 'batches.remove_students',
   USERS_VIEW: 'users.view',
   USERS_CREATE: 'users.create',
   USERS_EDIT: 'users.edit',
