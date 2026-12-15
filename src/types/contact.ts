@@ -3,6 +3,7 @@ export type InquiryCategory = ContactCategory
 export type OrganizationType = 'coaching' | 'school' | 'institute' | 'other'
 export type ContactStatus = 'new' | 'contacted' | 'closed'
 export type ContactOutcome = 'approved' | 'rejected' | 'none'
+export type LeadActivityKind = 'note' | 'follow_up'
 
 export interface ContactIn {
   name: string
@@ -53,6 +54,11 @@ export type ContactResponse = ContactAccepted
 
 export type ContactFieldErrors = Partial<Record<keyof ContactInquiry, string>>
 
+export interface LeadAssignee {
+  id: string
+  display_name: string
+}
+
 export interface LeadSummary {
   id: string
   name: string | null
@@ -61,6 +67,8 @@ export interface LeadSummary {
   company_name: string | null
   category: ContactCategory
   status: ContactStatus
+  version?: number
+  allowed_transitions?: ContactStatus[]
   created_at: string
 }
 
@@ -73,18 +81,44 @@ export interface LeadDetail extends LeadSummary {
   exam_families: string[] | null
   consent: boolean
   consent_version: string | null
+  utm_source: string | null
+  utm_medium: string | null
+  utm_campaign: string | null
   internal_notes: string | null
+  follow_up_at: string | null
+  version: number
+  allowed_transitions: ContactStatus[]
   outcome: ContactOutcome | null
   created_account_id: string | null
+  assigned_to: LeadAssignee | null
   closed_at: string | null
   erased_at: string | null
   updated_at: string
 }
 
 export interface ContactUpdate {
+  expected_version: number
   status?: ContactStatus | null
   internal_notes?: string | null
   outcome?: ContactOutcome | null
+  assigned_to?: string | null
+  follow_up_at?: string | null
+}
+
+export interface CreateLeadActivityIn {
+  kind: LeadActivityKind
+  text: string
+  follow_up_at?: string | null
+  expected_version: number
+}
+
+export interface LeadActivityOut {
+  id: string
+  contact_id: string
+  kind: string
+  actor_id: string
+  data: Record<string, unknown>
+  created_at: string
 }
 
 export interface PrivacyNoticeOut {

@@ -6,6 +6,8 @@ import type {
   ContactAccepted,
   ContactIn,
   ContactUpdate,
+  CreateLeadActivityIn,
+  LeadActivityOut,
   LeadDetail,
   LeadSummary,
   PrivacyNoticeOut,
@@ -52,31 +54,49 @@ export const contactService = {
     return page.items
   },
 
+  /** GET /api/v1/contact/{lead_id} — Required right: platform.leads.view */
   async getLead(leadId: string): Promise<LeadDetail> {
     if (isDevSession()) {
       const { devAcademyMock } = await import('./dev/academy.mock')
       return devAcademyMock.getLead(leadId)
     }
-    const { data } = await api.get<unknown>(`/contact/${leadId}`)
+    const { data } = await api.get<unknown>(`/contact/${encodeURIComponent(leadId)}`)
     return unwrapApiData<LeadDetail>(data)
   },
 
+  /** PATCH /api/v1/contact/{lead_id} — Required right: platform.leads.edit */
   async updateLead(leadId: string, payload: ContactUpdate): Promise<LeadDetail> {
     if (isDevSession()) {
       const { devAcademyMock } = await import('./dev/academy.mock')
       return devAcademyMock.updateLead(leadId, payload)
     }
-    const { data } = await api.patch<unknown>(`/contact/${leadId}`, payload)
+    const { data } = await api.patch<unknown>(
+      `/contact/${encodeURIComponent(leadId)}`,
+      payload,
+    )
     return unwrapApiData<LeadDetail>(data)
   },
 
+  /** POST /api/v1/contact/{lead_id}/activities — Required right: platform.leads.edit */
+  async createActivity(
+    leadId: string,
+    payload: CreateLeadActivityIn,
+  ): Promise<LeadActivityOut> {
+    const { data } = await api.post<unknown>(
+      `/contact/${encodeURIComponent(leadId)}/activities`,
+      payload,
+    )
+    return unwrapApiData<LeadActivityOut>(data)
+  },
+
+  /** POST /api/v1/contact/{lead_id}/erase — Required right: platform.leads.erase (204 No Content) */
   async eraseLead(leadId: string): Promise<void> {
     if (isDevSession()) {
       const { devAcademyMock } = await import('./dev/academy.mock')
       devAcademyMock.eraseLead(leadId)
       return
     }
-    await api.post(`/contact/${leadId}/erase`)
+    await api.post(`/contact/${encodeURIComponent(leadId)}/erase`)
   },
 
   async getNotice(): Promise<PrivacyNoticeOut> {
