@@ -1,7 +1,13 @@
-
 export type RoleAudience = 'staff' | 'student'
 
 export type ScopeType = 'department' | 'batch'
+
+export type RoleListFilters = {
+  audience?: RoleAudience | ''
+  is_active?: boolean | ''
+  module?: string
+  right_code?: string
+}
 
 export type RoleScope = {
   type: ScopeType

@@ -1,9 +1,9 @@
-
 import { useState, useEffect, useMemo, useCallback } from 'react'
 import { Plus, Search, RefreshCw, AlertTriangle, X, Lock } from 'lucide-react'
 import { AppLayout } from '@/layouts/AppLayout'
 import { Button } from '@/components/ui/Button'
 import { Input } from '@/components/ui/Input'
+import { Select } from '@/components/ui/Select'
 import { Alert } from '@/components/ui/Alert'
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog'
 import { Spinner } from '@/components/ui/Spinner'
@@ -16,7 +16,13 @@ import { AsyncState } from '@/components/ui/AsyncState'
 import { useAuth } from '@/contexts/useAuth'
 import { getCeilingTier, RIGHTS } from '@/lib/rights'
 import { CeilingNotice } from '@/components/ui/CeilingNotice'
-import type { CeilingModule, Role, RoleRightGroup, RoleUserSummary } from '@/types/roles'
+import type {
+  CeilingModule,
+  Role,
+  RoleAudience,
+  RoleRightGroup,
+  RoleUserSummary,
+} from '@/types/roles'
 
 type RoleTab = 'all' | 'custom' | 'system'
 
@@ -64,6 +70,9 @@ function RolesPageContent({ orgId }: Pick<RolesPageProps, 'orgId'>) {
   const [apiState, setApiState] = useState<ApiStateKind>('loading')
 
   const [activeTab, setActiveTab] = useState<RoleTab>('all')
+  const [audienceFilter, setAudienceFilter] = useState<RoleAudience | ''>('')
+  const [activeFilter, setActiveFilter] = useState<'all' | 'true' | 'false'>('all')
+  const [moduleFilter, setModuleFilter] = useState('')
   const [searchQuery, setSearchQuery] = useState('')
 
   const [isModalOpen, setIsModalOpen] = useState(false)
@@ -86,7 +95,12 @@ function RolesPageContent({ orgId }: Pick<RolesPageProps, 'orgId'>) {
     try {
       const [ceiling, loadedRoles] = await Promise.all([
         roleService.getOrganizationCeiling(orgId),
-        roleService.getRoles(orgId),
+        roleService.getRoles(orgId, {
+          audience: audienceFilter,
+          is_active:
+            activeFilter === 'all' ? '' : activeFilter === 'true',
+          module: moduleFilter,
+        }),
       ])
 
       setCeilingModules(ceiling)
@@ -99,7 +113,7 @@ function RolesPageContent({ orgId }: Pick<RolesPageProps, 'orgId'>) {
     } finally {
       setIsLoading(false)
     }
-  }, [orgId])
+  }, [orgId, audienceFilter, activeFilter, moduleFilter])
 
   useEffect(() => {
     void loadData()
@@ -349,7 +363,7 @@ function RolesPageContent({ orgId }: Pick<RolesPageProps, 'orgId'>) {
           </Alert>
         )}
 
-        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+        <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
           <div className="flex flex-wrap items-center gap-1 rounded-control border border-border/80 bg-surface/70 p-1">
             {(
               [
@@ -391,19 +405,59 @@ function RolesPageContent({ orgId }: Pick<RolesPageProps, 'orgId'>) {
             ))}
           </div>
 
-          <div className="relative w-full sm:w-64">
-            <Search
-              size={15}
-              className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-muted"
-            />
+          <div className="flex flex-wrap items-center gap-2">
+            <Select
+              aria-label="Filter roles by audience"
+              value={audienceFilter}
+              onChange={(e) => setAudienceFilter(e.target.value as RoleAudience | '')}
+              className="h-9 w-36 text-xs"
+            >
+              <option value="">All Audiences</option>
+              <option value="staff">Staff</option>
+              <option value="student">Student</option>
+            </Select>
 
-            <Input
-              type="text"
-              placeholder="Search roles..."
-              value={searchQuery}
-              onChange={(event) => setSearchQuery(event.target.value)}
-              className="h-9 pl-9 text-xs"
-            />
+            <Select
+              aria-label="Filter roles by status"
+              value={activeFilter}
+              onChange={(e) =>
+                setActiveFilter(e.target.value as 'all' | 'true' | 'false')
+              }
+              className="h-9 w-32 text-xs"
+            >
+              <option value="all">All Status</option>
+              <option value="true">Active</option>
+              <option value="false">Inactive</option>
+            </Select>
+
+            <Select
+              aria-label="Filter roles by module"
+              value={moduleFilter}
+              onChange={(e) => setModuleFilter(e.target.value)}
+              className="h-9 w-44 text-xs"
+            >
+              <option value="">All Modules</option>
+              {ceilingModules.map((mod) => (
+                <option key={mod.code} value={mod.code}>
+                  {mod.display_name}
+                </option>
+              ))}
+            </Select>
+
+            <div className="relative w-full sm:w-56">
+              <Search
+                size={15}
+                className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-muted"
+              />
+
+              <Input
+                type="text"
+                placeholder="Search roles..."
+                value={searchQuery}
+                onChange={(event) => setSearchQuery(event.target.value)}
+                className="h-9 pl-9 text-xs"
+              />
+            </div>
           </div>
         </div>
 

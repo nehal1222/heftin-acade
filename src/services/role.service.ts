@@ -6,6 +6,7 @@ import type {
   CreateRolePayload,
   OrganizationModulesResponse,
   Role,
+  RoleListFilters,
   RoleModule,
   RoleModulesIn,
   RoleRightsResponse,
@@ -92,17 +93,46 @@ export const roleService = {
     return [...(ceiling.subjects ?? []), ...(ceiling.capabilities ?? [])]
   },
 
-  async getRoles(orgId?: string): Promise<Role[]> {
+  async getRoles(
+    orgId?: string,
+    filters: RoleListFilters = {},
+  ): Promise<Role[]> {
     if (developmentAuthService.shouldUseLocalStore(getAccessToken())) {
       const mock = await import('./dev/role.mock')
       const roles = await mock.getRoles()
-      return roles.map((role) => hydrateRoleWithLockPolicy(role, orgId))
+      return roles
+        .filter((role) => {
+          if (filters.audience && role.audience !== filters.audience) return false
+          if (typeof filters.is_active === 'boolean' && role.is_active !== filters.is_active) {
+            return false
+          }
+          if (
+            filters.module &&
+            !role.modules.some((m) => m.module === filters.module)
+          ) {
+            return false
+          }
+          return true
+        })
+        .map((role) => hydrateRoleWithLockPolicy(role, orgId))
+    }
+
+    const queryParams: Record<string, string | boolean | number> = {}
+    if (filters.audience) queryParams.audience = filters.audience
+    if (typeof filters.is_active === 'boolean') {
+      queryParams.is_active = filters.is_active
+    }
+    if (filters.module && filters.module.trim().length > 0) {
+      queryParams.module = filters.module.trim()
+    }
+    if (filters.right_code && filters.right_code.trim().length > 0) {
+      queryParams.right_code = filters.right_code.trim()
     }
 
     const roles = await listAll(async (skip, limit) => {
       const { data } = await api.get<unknown>(
         `${roleBasePath(orgId)}${orgId ? '' : '/'}`,
-        { params: { skip, limit } },
+        { params: { skip, limit, ...queryParams } },
       )
       const items = unwrapRoles(data)
       const payload = unwrapData<unknown>(data)
@@ -117,6 +147,31 @@ export const roleService = {
     })
 
     return roles.map((role) => hydrateRoleWithLockPolicy(role, orgId))
+  },
+
+  async getRoleModules(id: string, orgId?: string): Promise<RoleModule[]> {
+    if (developmentAuthService.shouldUseLocalStore(getAccessToken())) {
+      const role = await this.getRole(id, orgId)
+      return role.modules
+    }
+
+    const { data } = await api.get<unknown>(`${roleBasePath(orgId)}/${id}/modules`)
+    const response = unwrapData<RoleModulesResponse | RoleModule[]>(data)
+    if (Array.isArray(response)) return response
+    return Array.isArray(response?.items) ? response.items : []
+  },
+
+  async getRoleScopes(id: string, orgId?: string): Promise<RoleScope[]> {
+    if (developmentAuthService.shouldUseLocalStore(getAccessToken())) {
+      const role = await this.getRole(id, orgId)
+      return role.scopes
+    }
+
+    const { data } = await api.get<unknown>(`${roleBasePath(orgId)}/${id}/scopes`)
+    const response = unwrapData<RoleScopesResponse | RoleScope[]>(data)
+    if (Array.isArray(response)) return response
+    if (Array.isArray(response?.items)) return response.items
+    return Array.isArray(response?.scopes) ? response.scopes : []
   },
 
   async getRoleRights(id: string, orgId?: string): Promise<RoleRightsResponse> {
@@ -222,10 +277,13 @@ export const roleService = {
       return hydrateRoleWithLockPolicy(updated, orgId)
     }
 
-    const body = {
+    const body: Record<string, unknown> = {
       display_name: payload.display_name,
       description: payload.description,
     }
+    if (payload.name !== undefined) body.name = payload.name
+    if (payload.audience !== undefined) body.audience = payload.audience
+
     const { data } = await api.put<unknown>(`${roleBasePath(orgId)}/${id}`, body)
     const updated = unwrapData<Role>(data)
     if (payload.is_locked !== undefined || payload.locked_modules !== undefined) {
