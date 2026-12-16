@@ -1,4 +1,3 @@
-
 import type {
   RightOut,
   ModuleOut,
@@ -30,6 +29,17 @@ export interface CustomModule {
   created_at?: string
   updated_at?: string
   roles?: CustomModuleRole[]
+}
+
+export interface CustomModuleListFilters {
+  module?: string | null
+  audience?: CustomModuleAudience | null
+  is_active?: boolean | null
+}
+
+export interface PaginationParams {
+  skip?: number
+  limit?: number
 }
 
 export interface CustomModuleCreatePayload {

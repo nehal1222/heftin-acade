@@ -1,4 +1,3 @@
-
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Package, Plus, RefreshCw, Search } from 'lucide-react'
 
@@ -26,7 +25,7 @@ import { RIGHTS } from '@/lib/rights'
 import { useAuth } from '@/contexts/useAuth'
 
 import type { ModuleOut } from '@/types/catalog'
-import type { CustomModule } from '@/types/custom-modules'
+import type { CustomModule, CustomModuleAudience } from '@/types/custom-modules'
 
 function isCustomModuleInUseError(error: unknown): boolean {
   if (!error || typeof error !== 'object') return false
@@ -72,6 +71,8 @@ export function CustomModulesPage() {
   const [actionError, setActionError] = useState<string | null>(null)
 
   const [searchQuery, setSearchQuery] = useState('')
+  const [audienceFilter, setAudienceFilter] = useState<'all' | CustomModuleAudience>('all')
+  const [includeInactive, setIncludeInactive] = useState(true)
 
   const [isModalOpen, setIsModalOpen] = useState(false)
   const [editingModule, setEditingModule] = useState<CustomModule | null>(null)
@@ -87,18 +88,18 @@ export function CustomModulesPage() {
 
     try {
       const [loadedModules, loadedCatalog] = await Promise.all([
-        customModuleService.list(),
+        customModuleService.list({
+          audience: audienceFilter === 'all' ? null : audienceFilter,
+          ...(includeInactive ? {} : { is_active: true }),
+        }),
         catalogService.listModules(),
       ])
 
-      // The list endpoint provides role counts.
-      // The detail endpoint provides the actual attached role names.
       const detailedModules = await Promise.all(
         loadedModules.map(async (module) => {
           try {
             return await customModuleService.get(module.id)
           } catch {
-            // Keep the list available if one detail request fails.
             return module
           }
         }),
@@ -114,7 +115,7 @@ export function CustomModulesPage() {
     } finally {
       setIsLoading(false)
     }
-  }, [])
+  }, [audienceFilter, includeInactive])
 
   useEffect(() => {
     void loadData()
@@ -312,7 +313,7 @@ export function CustomModulesPage() {
           </Alert>
         )}
 
-        {/* Search */}
+        {/* Search & Filters */}
         {!isLoading && !pageError && (
           <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
             <div>
@@ -326,19 +327,45 @@ export function CustomModulesPage() {
               </p>
             </div>
 
-            <div className="relative w-full sm:w-72">
-              <Search
-                size={15}
-                className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-muted"
-              />
+            <div className="flex flex-wrap items-center gap-3">
+              <div className="relative w-full sm:w-64">
+                <Search
+                  size={15}
+                  className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-muted"
+                />
 
-              <Input
-                type="text"
-                placeholder="Search custom modules..."
-                value={searchQuery}
-                onChange={(event) => setSearchQuery(event.target.value)}
-                className="h-9 pl-9 text-xs"
-              />
+                <Input
+                  type="text"
+                  placeholder="Search custom modules..."
+                  value={searchQuery}
+                  onChange={(event) => setSearchQuery(event.target.value)}
+                  className="h-9 pl-9 text-xs"
+                />
+              </div>
+
+              <select
+                value={audienceFilter}
+                onChange={(event) =>
+                  setAudienceFilter(
+                    event.target.value as 'all' | CustomModuleAudience,
+                  )
+                }
+                className="h-9 rounded-control border border-border bg-surface px-3 text-xs text-foreground outline-none focus:border-primary"
+              >
+                <option value="all">All Audiences</option>
+                <option value="staff">Staff</option>
+                <option value="student">Student</option>
+              </select>
+
+              <label className="flex items-center gap-2 text-xs font-medium text-muted">
+                <input
+                  type="checkbox"
+                  checked={includeInactive}
+                  onChange={(event) => setIncludeInactive(event.target.checked)}
+                  className="h-4 w-4 accent-primary"
+                />
+                Include inactive
+              </label>
             </div>
           </div>
         )}

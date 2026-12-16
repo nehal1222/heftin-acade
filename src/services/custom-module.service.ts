@@ -4,8 +4,10 @@ import { developmentAuthService } from '@/services/development-auth.service'
 import type {
   CustomModule,
   CustomModuleCreatePayload,
+  CustomModuleListFilters,
   CustomModuleUpdatePayload,
   CustomModuleRightsPayload,
+  PaginationParams,
   PendingRightsResponse,
   ReviewCustomModulePayload,
 } from '@/types/custom-modules'
@@ -64,15 +66,36 @@ function normalizePendingRights(response: unknown): PendingRightsResponse {
   }
 }
 
+function customModuleBasePath(orgId?: string): string {
+  return orgId
+    ? `/orgs/${encodeURIComponent(orgId)}/custom-modules`
+    : '/custom-modules'
+}
+
 export const customModuleService = {
-  async list(): Promise<CustomModule[]> {
+  async list(
+    filters: CustomModuleListFilters = {},
+    orgId?: string,
+  ): Promise<CustomModule[]> {
     if (developmentAuthService.shouldUseLocalStore(getAccessToken())) {
       const { devAcademyMock } = await import('./dev/academy.mock')
       return devAcademyMock.listCustomModules()
     }
 
+    const basePath = customModuleBasePath(orgId)
+
     return listAll(async (skip, limit) => {
-      const { data } = await api.get('/custom-modules/', { params: { skip, limit } })
+      const { data } = await api.get(`${basePath}/`, {
+        params: {
+          skip,
+          limit,
+          ...(filters.module ? { module: filters.module } : {}),
+          ...(filters.audience ? { audience: filters.audience } : {}),
+          ...(typeof filters.is_active === 'boolean'
+            ? { is_active: filters.is_active }
+            : {}),
+        },
+      })
       const items = normalizeModuleList(data)
       const payload = unwrap(data as ApiEnvelope<unknown>) as { total?: number } | unknown[]
       return {
@@ -82,83 +105,155 @@ export const customModuleService = {
     })
   },
 
-  async get(id: string): Promise<CustomModule> {
+  async get(id: string, orgId?: string): Promise<CustomModule> {
     if (developmentAuthService.shouldUseLocalStore(getAccessToken())) {
       const { devAcademyMock } = await import('./dev/academy.mock')
       return devAcademyMock.getCustomModule(id)
     }
 
-    const { data } = await api.get(`/custom-modules/${id}`)
+    const { data } = await api.get(
+      `${customModuleBasePath(orgId)}/${encodeURIComponent(id)}`,
+    )
     return normalizeCustomModule(unwrap(data))
   },
 
-  async create(payload: CustomModuleCreatePayload): Promise<CustomModule> {
+  async create(payload: CustomModuleCreatePayload, orgId?: string): Promise<CustomModule> {
     if (developmentAuthService.shouldUseLocalStore(getAccessToken())) {
       const { devAcademyMock } = await import('./dev/academy.mock')
       return devAcademyMock.createCustomModule(payload)
     }
 
-    const { data } = await api.post('/custom-modules/', payload)
+    const { data } = await api.post(`${customModuleBasePath(orgId)}/`, payload)
     return normalizeCustomModule(unwrap(data))
   },
 
-  async update(id: string, payload: CustomModuleUpdatePayload): Promise<CustomModule> {
+  async update(
+    id: string,
+    payload: CustomModuleUpdatePayload,
+    orgId?: string,
+  ): Promise<CustomModule> {
     if (developmentAuthService.shouldUseLocalStore(getAccessToken())) {
       const { devAcademyMock } = await import('./dev/academy.mock')
       return devAcademyMock.updateCustomModule(id, payload)
     }
 
-    const { data } = await api.put(`/custom-modules/${id}`, payload)
+    const { data } = await api.put(
+      `${customModuleBasePath(orgId)}/${encodeURIComponent(id)}`,
+      payload,
+    )
     return normalizeCustomModule(unwrap(data))
   },
 
-  async updateRights(id: string, payload: CustomModuleRightsPayload): Promise<CustomModule> {
+  async updateRights(
+    id: string,
+    payload: CustomModuleRightsPayload,
+    orgId?: string,
+  ): Promise<CustomModule> {
     if (developmentAuthService.shouldUseLocalStore(getAccessToken())) {
       const { devAcademyMock } = await import('./dev/academy.mock')
       return devAcademyMock.updateCustomModuleRights(id, payload)
     }
 
-    const { data } = await api.put(`/custom-modules/${id}/rights`, payload)
+    const { data } = await api.put(
+      `${customModuleBasePath(orgId)}/${encodeURIComponent(id)}/rights`,
+      payload,
+    )
     return normalizeCustomModule(unwrap(data))
   },
 
-  async getPendingRights(id: string): Promise<PendingRightsResponse> {
+  async getPendingRights(
+    id: string,
+    params: PaginationParams = {},
+    orgId?: string,
+  ): Promise<PendingRightsResponse> {
     if (developmentAuthService.shouldUseLocalStore(getAccessToken())) {
       const { devAcademyMock } = await import('./dev/academy.mock')
       return devAcademyMock.getPendingRights(id)
     }
 
-    const { data } = await api.get(`/custom-modules/${id}/pending-rights`)
+    const { data } = await api.get(
+      `${customModuleBasePath(orgId)}/${encodeURIComponent(id)}/pending-rights`,
+      {
+        params: {
+          skip: params.skip ?? 0,
+          limit: params.limit ?? 50,
+        },
+      },
+    )
     return normalizePendingRights(data)
   },
 
-  async review(id: string, payload: ReviewCustomModulePayload): Promise<CustomModule> {
+  async review(
+    id: string,
+    payload: ReviewCustomModulePayload,
+    orgId?: string,
+  ): Promise<CustomModule> {
     if (developmentAuthService.shouldUseLocalStore(getAccessToken())) {
       const { devAcademyMock } = await import('./dev/academy.mock')
       return devAcademyMock.reviewCustomModule(id, payload)
     }
 
-    const { data } = await api.post(`/custom-modules/${id}/review`, payload)
+    const { data } = await api.post(
+      `${customModuleBasePath(orgId)}/${encodeURIComponent(id)}/review`,
+      payload,
+    )
     return normalizeCustomModule(unwrap(data))
   },
 
-  async activate(id: string): Promise<CustomModule> {
+  async activate(id: string, orgId?: string): Promise<CustomModule> {
     if (developmentAuthService.shouldUseLocalStore(getAccessToken())) {
       const { devAcademyMock } = await import('./dev/academy.mock')
       return devAcademyMock.setCustomModuleActive(id, true)
     }
 
-    const { data } = await api.patch(`/custom-modules/${id}/activate`)
+    const { data } = await api.patch(
+      `${customModuleBasePath(orgId)}/${encodeURIComponent(id)}/activate`,
+    )
     return normalizeCustomModule(unwrap(data))
   },
 
-  async deactivate(id: string): Promise<CustomModule> {
+  async deactivate(id: string, orgId?: string): Promise<CustomModule> {
     if (developmentAuthService.shouldUseLocalStore(getAccessToken())) {
       const { devAcademyMock } = await import('./dev/academy.mock')
       return devAcademyMock.setCustomModuleActive(id, false)
     }
 
-    const { data } = await api.patch(`/custom-modules/${id}/deactivate`)
+    const { data } = await api.patch(
+      `${customModuleBasePath(orgId)}/${encodeURIComponent(id)}/deactivate`,
+    )
     return normalizeCustomModule(unwrap(data))
+  },
+
+  // Explicit platform org-scoped aliases (/api/v1/orgs/{org_id}/custom-modules/...)
+
+  async listOrgCustomModules(
+    orgId: string,
+    filters: CustomModuleListFilters = {},
+  ): Promise<CustomModule[]> {
+    return this.list(filters, orgId)
+  },
+
+  async getOrgPendingRights(
+    orgId: string,
+    customModuleId: string,
+    params: PaginationParams = {},
+  ): Promise<PendingRightsResponse> {
+    return this.getPendingRights(customModuleId, params, orgId)
+  },
+
+  async reviewOrg(
+    orgId: string,
+    customModuleId: string,
+    payload: ReviewCustomModulePayload,
+  ): Promise<CustomModule> {
+    return this.review(customModuleId, payload, orgId)
+  },
+
+  async activateOrg(orgId: string, customModuleId: string): Promise<CustomModule> {
+    return this.activate(customModuleId, orgId)
+  },
+
+  async deactivateOrg(orgId: string, customModuleId: string): Promise<CustomModule> {
+    return this.deactivate(customModuleId, orgId)
   },
 }

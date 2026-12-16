@@ -32,6 +32,7 @@ export const RIGHTS = {
   CUSTOM_MODULES_VIEW: 'custom_modules.view',
   CUSTOM_MODULES_CREATE: 'custom_modules.create',
   CUSTOM_MODULES_EDIT: 'custom_modules.edit',
+  CUSTOM_MODULES_DEACTIVATE: 'custom_modules.deactivate',
   CUSTOM_MODULES_APPROVE_ADDITIONS: 'custom_modules.approve_additions',
   ATTENDANCE_VIEW: 'attendance.view',
   MODULE_REQUESTS_CREATE: 'module_requests.create',
@@ -48,7 +49,6 @@ export const RIGHTS = {
   PLATFORM_LEADS_VIEW: 'platform.leads.view',
   PLATFORM_LEADS_EDIT: 'platform.leads.edit',
   PLATFORM_LEADS_ERASE: 'platform.leads.erase',
-
 } as const satisfies Record<string, RightCode>
 
 export type CeilingTier = 'empty' | 'limited' | 'full'
@@ -176,8 +176,6 @@ export function resolveCeilingState({
     }
   }
 
-  // IMPORTANT: Never use a tenant's filtered GET /modules/ list as the full catalog,
-  // because GET /modules/ for tenant callers only returns ceiling-visible modules.
   const catalogMap = new Map<string, { code: string; display_name: string }>()
 
   if (fullCatalogModules && fullCatalogModules.length > 0) {
