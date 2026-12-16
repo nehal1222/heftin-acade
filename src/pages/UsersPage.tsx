@@ -1,5 +1,16 @@
 import { useState, useEffect, useCallback, useMemo } from 'react'
-import { Plus, Search, RefreshCw, UserCheck, UserX, KeyRound, Mail, Pencil, ShieldCheck } from 'lucide-react'
+import {
+  Plus,
+  Search,
+  RefreshCw,
+  UserCheck,
+  UserX,
+  KeyRound,
+  Mail,
+  Pencil,
+  ShieldCheck,
+  Layers,
+} from 'lucide-react'
 import { AppLayout } from '@/layouts/AppLayout'
 import { Button } from '@/components/ui/Button'
 import { Input } from '@/components/ui/Input'
@@ -19,6 +30,7 @@ import {
 } from '@/components/ui/Table'
 import { userService } from '@/services/user.service'
 import { roleService } from '@/services/role.service'
+import { batchMembersService } from '@/services/batch-members.service'
 import { getErrorMessage, getFieldErrors } from '@/lib/axios'
 import { getApiErrorCode, getApiState, type ApiStateKind } from '@/lib/api-state'
 import { AsyncState } from '@/components/ui/AsyncState'
@@ -29,6 +41,7 @@ import { RIGHTS } from '@/lib/rights'
 import { getRoleAssignmentErrorMessage } from '@/lib/user-role'
 import type { UserCreate, UserSummary, UserUpdateIn } from '@/types/user'
 import type { Role } from '@/types/roles'
+import type { StudentBatch } from '@/types/batch-members'
 
 type UsersPageProps = {
   orgId?: string
@@ -49,6 +62,7 @@ function UsersPageContent({ orgId }: Pick<UsersPageProps, 'orgId'>) {
   const canAssignRole = hasRight(platformMode ? RIGHTS.PLATFORM_ROLES_ASSIGN : RIGHTS.ROLES_ASSIGN)
   const canDeactivate = hasRight(platformMode ? RIGHTS.PLATFORM_USERS_EDIT : RIGHTS.USERS_DEACTIVATE)
   const canResetPassword = hasRight(platformMode ? RIGHTS.PLATFORM_USERS_EDIT : RIGHTS.USERS_RESET_PASSWORD)
+  const canViewBatches = hasRight(RIGHTS.USERS_VIEW) || hasRight(RIGHTS.BATCHES_VIEW) || canEdit
   const effectiveRights = user?.rights ?? []
   const ceilingTier = platformMode ? 'full' : getCeilingTier(effectiveRights, { subjects })
   const [users, setUsers] = useState<UserSummary[]>([])
@@ -90,6 +104,11 @@ function UsersPageContent({ orgId }: Pick<UsersPageProps, 'orgId'>) {
   const [passwordLoading, setPasswordLoading] = useState(false)
   const [passwordError, setPasswordError] = useState<string | null>(null)
   const [passwordFieldErrors, setPasswordFieldErrors] = useState<Record<string, string>>({})
+
+  const [batchesUser, setBatchesUser] = useState<UserSummary | null>(null)
+  const [studentBatches, setStudentBatches] = useState<StudentBatch[]>([])
+  const [batchesLoading, setBatchesLoading] = useState(false)
+  const [batchesError, setBatchesError] = useState<string | null>(null)
 
   const loadData = useCallback(async () => {
     setIsLoading(true)
@@ -366,6 +385,21 @@ function UsersPageContent({ orgId }: Pick<UsersPageProps, 'orgId'>) {
     }
   }
 
+  async function openBatchesDialog(selectedUser: UserSummary) {
+    setBatchesUser(selectedUser)
+    setStudentBatches([])
+    setBatchesLoading(true)
+    setBatchesError(null)
+    try {
+      const items = await batchMembersService.listAllStudentBatches(selectedUser.id)
+      setStudentBatches(items)
+    } catch (err) {
+      setBatchesError(getErrorMessage(err, 'Failed to load student batches.'))
+    } finally {
+      setBatchesLoading(false)
+    }
+  }
+
   return (
     <>
       <div className="mx-auto max-w-6xl space-y-6">
@@ -548,6 +582,15 @@ function UsersPageContent({ orgId }: Pick<UsersPageProps, 'orgId'>) {
                       </TableCell>
                       <TableCell className="text-right">
                         <div className="flex flex-wrap items-center justify-end gap-1">
+                          {canViewBatches && <Button
+                            variant="ghost"
+                            size="sm"
+                            onClick={() => void openBatchesDialog(user)}
+                            className="h-8 px-2.5 text-xs"
+                          >
+                            <Layers size={12} className="mr-1" />
+                            Batches
+                          </Button>}
                           {canEdit && <Button
                             variant="ghost"
                             size="sm"
@@ -771,6 +814,58 @@ function UsersPageContent({ orgId }: Pick<UsersPageProps, 'orgId'>) {
           </div>
         </div>
       )}
+
+      <Dialog
+        open={Boolean(batchesUser)}
+        onClose={() => setBatchesUser(null)}
+        title={batchesUser ? `Batches — ${batchesUser.display_name}` : 'Student batches'}
+      >
+        {batchesLoading ? (
+          <div className="flex min-h-32 items-center justify-center">
+            <Spinner size="md" />
+          </div>
+        ) : batchesError ? (
+          <Alert variant="error">{batchesError}</Alert>
+        ) : studentBatches.length === 0 ? (
+          <p className="py-4 text-sm text-muted">
+            No batches are currently assigned to {batchesUser?.display_name}.
+          </p>
+        ) : (
+          <div className="divide-y divide-border rounded-lg border border-border bg-surface">
+            {studentBatches.map((batch) => (
+              <div
+                key={batch.id}
+                className="flex items-center justify-between gap-3 px-4 py-3"
+              >
+                <div>
+                  <p className="text-sm font-semibold text-foreground-strong">
+                    {batch.name}
+                  </p>
+                  {batch.department_id && (
+                    <p className="font-mono text-xs text-muted">
+                      Dept: {batch.department_id}
+                    </p>
+                  )}
+                </div>
+                <span
+                  className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-semibold ${
+                    batch.is_active
+                      ? 'bg-emerald-500/10 text-emerald-600'
+                      : 'bg-zinc-500/10 text-zinc-500'
+                  }`}
+                >
+                  {batch.is_active ? 'Active' : 'Inactive'}
+                </span>
+              </div>
+            ))}
+          </div>
+        )}
+        <div className="mt-4 flex justify-end">
+          <Button variant="outline" onClick={() => setBatchesUser(null)}>
+            Close
+          </Button>
+        </div>
+      </Dialog>
 
       <Dialog
         open={Boolean(editUser)}
