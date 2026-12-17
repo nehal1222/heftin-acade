@@ -179,11 +179,11 @@ export interface IndividualVerifyRequest {
 export interface IndividualProfileUpdateRequest {
   full_name?: string
   mobile?: string | null
-  target_exam: string
-  target_year: string
-  preferred_subjects: string[]
-  study_hours_per_week: number
-  city: string
+  target_exam?: string
+  target_year?: string
+  preferred_subjects?: string[]
+  study_hours_per_week?: number
+  city?: string
   bio?: string
 }
 

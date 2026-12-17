@@ -1,0 +1,328 @@
+import api from '@/lib/axios'
+import { extractPagedItems, unwrapApiData } from '@/lib/api-response'
+import { getAccessToken } from '@/lib/storage'
+import { academyWorkspaceService } from '@/services/academy-workspace.service'
+import { developmentAuthService } from '@/services/development-auth.service'
+import { normalizeQuestionRecord } from '@/services/question.service'
+import type {
+  LearningPyqFacets,
+  LearningPyqListParams,
+  LearningPyqPage,
+} from '@/types/learning'
+import type { QuestionRecord } from '@/types/question'
+
+function isDevSession(): boolean {
+  return (
+    typeof window !== 'undefined' &&
+    developmentAuthService.shouldUseLocalStore(getAccessToken())
+  )
+}
+
+const DEFAULT_DEV_PYQS: QuestionRecord[] = [
+  {
+    id: 'pyq-upsc-2024-pol-1',
+    orgId: 'heftin-academy-test-org',
+    orgName: 'Heftin Academy Test Organization',
+    type: 'prelims_mcq',
+    subject: 'Indian Polity',
+    topic: 'Parliament & Money Bills',
+    difficulty: 'medium',
+    prompt:
+      'With reference to Money Bills under Article 110 of the Constitution of India, which one of the following statements is correct regarding the Rajya Sabha?',
+    options: [
+      'The Rajya Sabha can amend a Money Bill directly by a special majority.',
+      'The Rajya Sabha must return a Money Bill to the Lok Sabha within 14 days with or without recommendations.',
+      'A joint sitting of both Houses is summoned if the Rajya Sabha rejects a Money Bill.',
+      'The Chairman of the Rajya Sabha certifies whether a bill is a Money Bill.',
+    ],
+    correctIndex: 1,
+    modelAnswer:
+      'Under Article 109, the Rajya Sabha cannot amend or reject a Money Bill; it must return it within 14 days, and only the Speaker of the Lok Sabha certifies a Money Bill.',
+    marks: 2,
+    isPyq: true,
+    pyqYear: 2024,
+    pyqExam: 'UPSC Prelims',
+    pyqPaper: 'GS Paper I',
+    updatedAt: 'PYQ 2024',
+  },
+  {
+    id: 'pyq-upsc-2023-econ-1',
+    orgId: 'heftin-academy-test-org',
+    orgName: 'Heftin Academy Test Organization',
+    type: 'prelims_mcq',
+    subject: 'Indian Economy',
+    topic: 'Monetary Policy & Central Banking',
+    difficulty: 'easy',
+    prompt:
+      'In India, which one of the following is responsible for maintaining price stability while keeping in mind the objective of growth?',
+    options: [
+      'Department of Economic Affairs',
+      'Reserve Bank of India',
+      'Fifteenth Finance Commission',
+      'Securities and Exchange Board of India',
+    ],
+    correctIndex: 1,
+    modelAnswer:
+      'The Preamble to the RBI Act, 1934 (as amended in 2016) mandates the Reserve Bank of India to operate the monetary policy framework to maintain price stability while keeping growth in mind.',
+    marks: 2,
+    isPyq: true,
+    pyqYear: 2023,
+    pyqExam: 'UPSC Prelims',
+    pyqPaper: 'GS Paper I',
+    updatedAt: 'PYQ 2023',
+  },
+  {
+    id: 'pyq-upsc-2023-mains-hist-1',
+    orgId: 'heftin-academy-test-org',
+    orgName: 'Heftin Academy Test Organization',
+    type: 'mains_descriptive',
+    subject: 'Modern Indian History',
+    topic: 'Socio-Religious Reform Movements',
+    difficulty: 'hard',
+    prompt:
+      'Why did nineteenth-century socio-religious reform movements emphasize both rationalism and scriptural reinterpretation in colonial India? Discuss with examples. (150 words)',
+    options: [],
+    correctIndex: 0,
+    modelAnswer:
+      'Reformers such as Raja Rammohun Roy, Ishwar Chandra Vidyasagar, and Jyotiba Phule combined Enlightenment rationalism with selective appeals to foundational texts to establish social legitimacy while challenging orthodoxy, caste hierarchy, and gender injustice.',
+    marks: 10,
+    isPyq: true,
+    pyqYear: 2023,
+    pyqExam: 'UPSC Mains',
+    pyqPaper: 'GS Paper I',
+    updatedAt: 'PYQ 2023',
+  },
+  {
+    id: 'pyq-jee-2024-phy-1',
+    orgId: 'org-sankalp-sci',
+    orgName: 'Sankalp JEE & NEET Institute',
+    type: 'prelims_mcq',
+    subject: 'Physics',
+    topic: 'Electrostatics & Capacitance',
+    difficulty: 'medium',
+    prompt:
+      'A parallel plate capacitor with air between the plates has capacitance C. If a dielectric slab of dielectric constant K = 4 completely fills the space between the plates while battery remains connected, the new stored energy becomes:',
+    options: ['C/4 times', '4 times', '16 times', 'Unchanged'],
+    correctIndex: 1,
+    modelAnswer:
+      'With the battery connected, potential difference V stays constant. Capacitance becomes KC = 4C, so stored energy U = (1/2) C_new V^2 becomes 4 times the original energy.',
+    marks: 4,
+    isPyq: true,
+    pyqYear: 2024,
+    pyqExam: 'JEE Main',
+    pyqPaper: 'Shift 1',
+    updatedAt: 'PYQ 2024',
+  },
+]
+
+function buildFacets(items: QuestionRecord[], rawPayload?: unknown): LearningPyqFacets {
+  const years = new Set<number>()
+  const exams = new Set<string>()
+  const subjects = new Set<string>()
+
+  if (rawPayload && typeof rawPayload === 'object' && !Array.isArray(rawPayload)) {
+    const record = rawPayload as Record<string, unknown>
+    const facetsObj =
+      record.facets && typeof record.facets === 'object'
+        ? (record.facets as Record<string, unknown>)
+        : record
+
+    if (Array.isArray(facetsObj.years)) {
+      facetsObj.years.forEach((y) => {
+        const n = Number(y)
+        if (Number.isFinite(n) && n > 1900) years.add(n)
+      })
+    }
+    if (Array.isArray(facetsObj.exams)) {
+      facetsObj.exams.forEach((e) => {
+        if (typeof e === 'string' && e.trim()) exams.add(e.trim())
+      })
+    }
+    if (Array.isArray(facetsObj.subjects)) {
+      facetsObj.subjects.forEach((s) => {
+        if (typeof s === 'string' && s.trim()) subjects.add(s.trim())
+      })
+    }
+  }
+
+  for (const item of items) {
+    if (typeof item.pyqYear === 'number' && Number.isFinite(item.pyqYear)) {
+      years.add(item.pyqYear)
+    }
+    if (item.pyqExam?.trim()) exams.add(item.pyqExam.trim())
+    if (item.subject.trim()) subjects.add(item.subject.trim())
+  }
+
+  return {
+    years: Array.from(years).sort((a, b) => b - a),
+    exams: Array.from(exams).sort((a, b) => a.localeCompare(b)),
+    subjects: Array.from(subjects).sort((a, b) => a.localeCompare(b)),
+  }
+}
+
+function sanitizeParams(params?: LearningPyqListParams): Record<string, unknown> | undefined {
+  if (!params) return undefined
+  const clean: Record<string, unknown> = {}
+  for (const [key, value] of Object.entries(params)) {
+    if (value === undefined || value === null || value === '' || value === 'all') continue
+    clean[key] = value
+  }
+  return Object.keys(clean).length > 0 ? clean : undefined
+}
+
+export const learningService = {
+  /** GET /api/v1/learning/pyqs - List Pyqs */
+  async listPyqsPage(params?: LearningPyqListParams): Promise<LearningPyqPage> {
+    const requestedPage = Math.max(1, params?.page ?? 1)
+    const requestedPageSize = Math.max(1, params?.page_size ?? params?.limit ?? 20)
+
+    if (isDevSession()) {
+      const bankPyqs: QuestionRecord[] = academyWorkspaceService
+        .listQuestions(params?.organization_id)
+        .filter((q) => Boolean(q.isPyq))
+        .map((q) => ({
+          id: q.id,
+          orgId: q.orgId,
+          orgName: q.orgName,
+          type: q.type,
+          subject: q.subject,
+          topic: q.topic,
+          difficulty: q.difficulty,
+          prompt: q.prompt,
+          options: q.options,
+          correctIndex: q.correctIndex,
+          modelAnswer: q.modelAnswer,
+          marks: q.marks,
+          isPyq: true,
+          pyqYear: q.pyqYear ?? null,
+          pyqExam: q.pyqExam ?? null,
+          pyqPaper: q.pyqPaper ?? null,
+          updatedAt: q.updatedAt,
+        }))
+
+      const seenIds = new Set(bankPyqs.map((item) => item.id))
+      const allDevPyqs = [
+        ...bankPyqs,
+        ...DEFAULT_DEV_PYQS.filter((item) => !seenIds.has(item.id)),
+      ]
+
+      const facets = buildFacets(allDevPyqs)
+      let filtered = [...allDevPyqs]
+
+      const targetYear = params?.pyq_year ?? params?.year
+      if (typeof targetYear === 'number' && Number.isFinite(targetYear)) {
+        filtered = filtered.filter((item) => item.pyqYear === targetYear)
+      }
+      const targetExam = (params?.pyq_exam ?? params?.exam)?.trim()
+      if (targetExam && targetExam !== 'all') {
+        const lowerExam = targetExam.toLowerCase()
+        filtered = filtered.filter(
+          (item) => (item.pyqExam ?? '').toLowerCase() === lowerExam,
+        )
+      }
+      const targetPaper = (params?.pyq_paper ?? params?.paper)?.trim()
+      if (targetPaper && targetPaper !== 'all') {
+        const lowerPaper = targetPaper.toLowerCase()
+        filtered = filtered.filter((item) =>
+          (item.pyqPaper ?? '').toLowerCase().includes(lowerPaper),
+        )
+      }
+      if (params?.subject && params.subject !== 'all') {
+        filtered = filtered.filter((item) => item.subject === params.subject)
+      }
+      if (params?.topic?.trim()) {
+        const lowerTopic = params.topic.trim().toLowerCase()
+        filtered = filtered.filter((item) => item.topic.toLowerCase().includes(lowerTopic))
+      }
+      if (params?.question_type && params.question_type !== 'all') {
+        filtered = filtered.filter((item) => item.type === params.question_type)
+      }
+      if (params?.difficulty && params.difficulty !== 'all') {
+        filtered = filtered.filter((item) => item.difficulty === params.difficulty)
+      }
+      if (params?.search?.trim()) {
+        const qLower = params.search.trim().toLowerCase()
+        filtered = filtered.filter(
+          (item) =>
+            item.prompt.toLowerCase().includes(qLower) ||
+            item.subject.toLowerCase().includes(qLower) ||
+            item.topic.toLowerCase().includes(qLower) ||
+            (item.pyqExam?.toLowerCase().includes(qLower) ?? false) ||
+            (item.pyqPaper?.toLowerCase().includes(qLower) ?? false) ||
+            (item.pyqYear ? String(item.pyqYear).includes(qLower) : false),
+        )
+      }
+
+      const start = (requestedPage - 1) * requestedPageSize
+      const sliced = filtered.slice(start, start + requestedPageSize)
+      return {
+        total: filtered.length,
+        page: requestedPage,
+        pageSize: requestedPageSize,
+        items: sliced,
+        facets,
+      }
+    }
+
+    const cleanParams = sanitizeParams(params)
+    const { data } = await api.get<unknown>('/learning/pyqs', {
+      params: cleanParams,
+    })
+    const unwrapped = unwrapApiData<unknown>(data)
+
+    let rawList: unknown[] = []
+    let total = 0
+    let page = requestedPage
+    let pageSize = requestedPageSize
+
+    if (Array.isArray(unwrapped)) {
+      rawList = unwrapped
+      total = unwrapped.length
+    } else if (unwrapped && typeof unwrapped === 'object') {
+      const obj = unwrapped as Record<string, unknown>
+      if (Array.isArray(obj.pyqs)) {
+        rawList = obj.pyqs
+      } else if (Array.isArray(obj.questions)) {
+        rawList = obj.questions
+      } else if (Array.isArray(obj.items)) {
+        rawList = obj.items
+      } else if (Array.isArray(obj.results)) {
+        rawList = obj.results
+      } else {
+        const paged = extractPagedItems<unknown>(data)
+        rawList = paged.items
+      }
+
+      total =
+        typeof obj.total === 'number'
+          ? obj.total
+          : typeof obj.count === 'number'
+            ? obj.count
+            : rawList.length
+      if (typeof obj.page === 'number' && obj.page > 0) page = obj.page
+      if (typeof obj.page_size === 'number' && obj.page_size > 0) {
+        pageSize = obj.page_size
+      } else if (typeof obj.limit === 'number' && obj.limit > 0) {
+        pageSize = obj.limit
+      }
+    }
+
+    const items = rawList
+      .map(normalizeQuestionRecord)
+      .filter((item): item is QuestionRecord => item !== null)
+      .map((item) => ({ ...item, isPyq: true }))
+
+    return {
+      total,
+      page,
+      pageSize,
+      items,
+      facets: buildFacets(items, unwrapped),
+    }
+  },
+
+  async listPyqs(params?: LearningPyqListParams): Promise<QuestionRecord[]> {
+    const result = await learningService.listPyqsPage(params)
+    return result.items
+  },
+}

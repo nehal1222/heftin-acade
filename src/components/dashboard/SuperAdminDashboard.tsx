@@ -95,7 +95,6 @@ export function SuperAdminDashboard() {
   const [orgSearch, setOrgSearch] = useState('')
   const [busyOrgId, setBusyOrgId] = useState<string | null>(null)
   const [busyLeadId, setBusyLeadId] = useState<string | null>(null)
-
   const [moduleRequests, setModuleRequests] = useState<ModuleRequestItem[]>(() =>
     academyWorkspaceService.listModuleRequests(),
   )
@@ -321,13 +320,18 @@ export function SuperAdminDashboard() {
     setBusyLeadId(leadId)
     setError(null)
     try {
-      await contactService.updateLead(leadId, { status })
+      const detail = await contactService.getLead(leadId)
+      const updated = await contactService.updateLead(leadId, {
+        expected_version: detail.version,
+        status,
+        ...(status === 'closed' ? { outcome: 'none' as const } : {}),
+      })
       setData((current) =>
         current
           ? {
               ...current,
               leads: current.leads.map((lead) =>
-                lead.id === leadId ? { ...lead, status } : lead,
+                lead.id === leadId ? { ...lead, status: updated.status } : lead,
               ),
             }
           : current,
@@ -379,13 +383,15 @@ export function SuperAdminDashboard() {
   const activeOrgs = organizations.filter((o) => o.is_active).length
   const subjects = modules.filter((m) => m.kind === 'subject')
   const capabilities = modules.filter((m) => m.kind !== 'subject')
-  const openLeads = leads.filter((l) => l.status !== 'closed').length
+  const activeLeads = leads.filter((l) => !l.isErased)
+  const deletedLeads = leads.filter((l) => Boolean(l.isErased))
+  const openLeads = activeLeads.filter((l) => l.status !== 'closed').length
 
   const tabs: Array<{ id: SuperAdminTab; label: string; count?: number }> = [
     { id: 'overview', label: 'Command Center' },
     { id: 'organizations', label: 'Organizations', count: organizations.length },
     ...(canViewLeads && !data?.leadsForbidden
-      ? [{ id: 'leads' as const, label: 'Inbound Leads', count: data?.leadsTotal ?? leads.length }]
+      ? [{ id: 'leads' as const, label: 'Inbound Leads', count: activeLeads.length }]
       : []),
     ...(canViewCatalog
       ? [{ id: 'catalog' as const, label: 'Module Catalog', count: modules.length }]

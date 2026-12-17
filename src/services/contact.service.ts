@@ -8,8 +8,10 @@ import type {
   ContactUpdate,
   CreateLeadActivityIn,
   LeadActivityOut,
+  LeadAssignee,
   LeadDetail,
   LeadSummary,
+  LeadSummaryMetrics,
   PrivacyNoticeOut,
 } from '@/types/contact'
 
@@ -26,20 +28,73 @@ function isDemoAuthEnabled(): boolean {
   return typeof window !== 'undefined' && developmentAuthService.isEnabled()
 }
 
+function normalizeAssignees(response: unknown): LeadAssignee[] {
+  const payload = unwrapApiData<unknown>(response)
+  const rawList: unknown[] = Array.isArray(payload)
+    ? payload
+    : payload && typeof payload === 'object'
+      ? ((Array.isArray((payload as { items?: unknown }).items)
+          ? (payload as { items: unknown[] }).items
+          : Array.isArray((payload as { assignees?: unknown }).assignees)
+            ? (payload as { assignees: unknown[] }).assignees
+            : Array.isArray((payload as { users?: unknown }).users)
+              ? (payload as { users: unknown[] }).users
+              : []) as unknown[])
+      : []
+
+  const seen = new Set<string>()
+  const result: LeadAssignee[] = []
+  for (const entry of rawList) {
+    if (!entry || typeof entry !== 'object') continue
+    const r = entry as Record<string, unknown>
+    const id = typeof r.id === 'string' ? r.id : ''
+    if (!id || seen.has(id)) continue
+    seen.add(id)
+    const displayName =
+      (typeof r.display_name === 'string' && r.display_name.trim()) ||
+      (typeof r.full_name === 'string' && r.full_name.trim()) ||
+      (typeof r.name === 'string' && r.name.trim()) ||
+      (typeof r.email === 'string' && r.email.trim()) ||
+      id
+    result.push({
+      id,
+      display_name: displayName,
+      email: typeof r.email === 'string' && r.email.trim() ? r.email.trim() : null,
+    })
+  }
+  return result
+}
+
 export const contactService = {
+  /** POST /api/v1/contact/ -- Public lead submission */
   async submitContact(payload: ContactIn): Promise<ContactAccepted> {
     if (isDemoAuthEnabled()) {
       const { devAcademyMock } = await import('./dev/academy.mock')
       return devAcademyMock.createLead(payload)
     }
-    const response = await api.post<ContactAccepted>('/contact/', payload, { skipAuth: true })
-    const { data } = response
-    if (response.status !== 201 || !data || typeof data.message !== 'string' || !data.message.trim()) {
+    const response = await api.post<unknown>('/contact/', payload, { skipAuth: true })
+    const data = unwrapApiData<Record<string, unknown>>(response.data)
+    if (
+      response.status !== 201 ||
+      !data ||
+      typeof data.message !== 'string' ||
+      !data.message.trim()
+    ) {
       throw new Error('Contact API response did not include an acceptance message.')
     }
-    return data
+    const rawId =
+      typeof data.lead_id === 'string' && data.lead_id.trim()
+        ? data.lead_id.trim()
+        : typeof data.id === 'string' && data.id.trim()
+          ? data.id.trim()
+          : undefined
+    return {
+      message: data.message,
+      ...(rawId ? { id: rawId, lead_id: rawId } : {}),
+    }
   },
 
+  /** GET /api/v1/contact/ -- Required right: platform.leads.view */
   async listLeadsPage(params?: Record<string, unknown>): Promise<LeadPage> {
     if (isDevSession()) {
       const { devAcademyMock } = await import('./dev/academy.mock')
@@ -54,7 +109,27 @@ export const contactService = {
     return page.items
   },
 
-  /** GET /api/v1/contact/{lead_id} — Required right: platform.leads.view */
+  /** GET /api/v1/contact/summary -- Required right: platform.leads.view */
+  async getLeadSummary(): Promise<LeadSummaryMetrics> {
+    if (isDevSession()) {
+      const { devAcademyMock } = await import('./dev/academy.mock')
+      return devAcademyMock.getLeadSummary()
+    }
+    const { data } = await api.get<unknown>('/contact/summary')
+    return unwrapApiData<LeadSummaryMetrics>(data)
+  },
+
+  /** GET /api/v1/contact/assignees -- Required right: platform.leads.view / platform.leads.edit */
+  async getAssignees(): Promise<LeadAssignee[]> {
+    if (isDevSession()) {
+      const { devAcademyMock } = await import('./dev/academy.mock')
+      return devAcademyMock.getLeadAssignees()
+    }
+    const { data } = await api.get<unknown>('/contact/assignees')
+    return normalizeAssignees(data)
+  },
+
+  /** GET /api/v1/contact/{lead_id} -- Required right: platform.leads.view */
   async getLead(leadId: string): Promise<LeadDetail> {
     if (isDevSession()) {
       const { devAcademyMock } = await import('./dev/academy.mock')
@@ -64,7 +139,7 @@ export const contactService = {
     return unwrapApiData<LeadDetail>(data)
   },
 
-  /** PATCH /api/v1/contact/{lead_id} — Required right: platform.leads.edit */
+  /** PATCH /api/v1/contact/{lead_id} -- Required right: platform.leads.edit */
   async updateLead(leadId: string, payload: ContactUpdate): Promise<LeadDetail> {
     if (isDevSession()) {
       const { devAcademyMock } = await import('./dev/academy.mock')
@@ -77,11 +152,40 @@ export const contactService = {
     return unwrapApiData<LeadDetail>(data)
   },
 
-  /** POST /api/v1/contact/{lead_id}/activities — Required right: platform.leads.edit */
+  /** GET /api/v1/contact/{lead_id}/activities -- Required right: platform.leads.view */
+  async listActivities(
+    leadId: string,
+    params?: Record<string, unknown>,
+  ): Promise<LeadActivityOut[]> {
+    if (isDevSession()) {
+      const { devAcademyMock } = await import('./dev/academy.mock')
+      return devAcademyMock.listLeadActivities(leadId)
+    }
+    const { data } = await api.get<unknown>(
+      `/contact/${encodeURIComponent(leadId)}/activities`,
+      { params },
+    )
+    const unwrapped = unwrapApiData<unknown>(data)
+    if (
+      unwrapped &&
+      typeof unwrapped === 'object' &&
+      !Array.isArray(unwrapped) &&
+      Array.isArray((unwrapped as { activities?: unknown }).activities)
+    ) {
+      return (unwrapped as { activities: LeadActivityOut[] }).activities
+    }
+    return extractPagedItems<LeadActivityOut>(data).items
+  },
+
+  /** POST /api/v1/contact/{lead_id}/activities -- Required right: platform.leads.edit */
   async createActivity(
     leadId: string,
     payload: CreateLeadActivityIn,
   ): Promise<LeadActivityOut> {
+    if (isDevSession()) {
+      const { devAcademyMock } = await import('./dev/academy.mock')
+      return devAcademyMock.createLeadActivity(leadId, payload)
+    }
     const { data } = await api.post<unknown>(
       `/contact/${encodeURIComponent(leadId)}/activities`,
       payload,
@@ -89,7 +193,7 @@ export const contactService = {
     return unwrapApiData<LeadActivityOut>(data)
   },
 
-  /** POST /api/v1/contact/{lead_id}/erase — Required right: platform.leads.erase (204 No Content) */
+  /** POST /api/v1/contact/{lead_id}/erase -- Required right: platform.leads.erase (204 No Content) */
   async eraseLead(leadId: string): Promise<void> {
     if (isDevSession()) {
       const { devAcademyMock } = await import('./dev/academy.mock')
@@ -99,6 +203,7 @@ export const contactService = {
     await api.post(`/contact/${encodeURIComponent(leadId)}/erase`)
   },
 
+  /** GET /api/v1/contact/notice -- Public privacy notice metadata */
   async getNotice(): Promise<PrivacyNoticeOut> {
     if (isDemoAuthEnabled()) {
       const { devAcademyMock } = await import('./dev/academy.mock')

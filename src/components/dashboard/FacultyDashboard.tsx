@@ -1,11 +1,11 @@
-import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent, type DragEvent, type FormEvent } from 'react'
 import { Link } from 'react-router-dom'
-import { Plus, RefreshCw, Search, Trash2 } from 'lucide-react'
+import { Download, Eye, FileText, Plus, RefreshCw, Search, Trash2, Upload } from 'lucide-react'
+import { APP_ENV } from '@/lib/env'
 import { Alert } from '@/components/ui/Alert'
 import { AsyncState } from '@/components/ui/AsyncState'
 import { Button } from '@/components/ui/Button'
 import { Card } from '@/components/ui/Card'
-import { CeilingNotice } from '@/components/ui/CeilingNotice'
 import { Dialog } from '@/components/ui/Dialog'
 import { FormField } from '@/components/ui/FormField'
 import { Input } from '@/components/ui/Input'
@@ -36,6 +36,7 @@ import {
 } from '@/lib/dashboard-view'
 import { getCeilingTier, RIGHTS } from '@/lib/rights'
 import { dashboardService } from '@/services/dashboard.service'
+import { formatFileSize, isPdfFile, materialService } from '@/services/material.service'
 import type {
   FacultyOverviewData,
   MainsDifficulty,
@@ -65,7 +66,8 @@ export function FacultyDashboard() {
 
   const canPublishTests = hasRight(RIGHTS.TESTS_PUBLISH)
   const canEvaluate = canPublishTests || hasRight(RIGHTS.TESTS_VIEW)
-  const canViewMaterials = hasRight(RIGHTS.MATERIAL_VIEW) || canPublishTests
+    const canEditMaterials = hasRight(RIGHTS.MATERIAL_EDIT) || canPublishTests
+const canViewMaterials = hasRight(RIGHTS.MATERIAL_VIEW) || canPublishTests
   const canViewBatches = hasRight(RIGHTS.BATCHES_VIEW)
 
   const [tab, setTab] = useState<FacultyTab>('mains')
@@ -108,6 +110,7 @@ export function FacultyDashboard() {
   const [examErrors, setExamErrors] = useState<Record<string, string>>({})
 
   // Study Material modal
+  const pdfInputRef = useRef<HTMLInputElement | null>(null)
   const [matModalOpen, setMatModalOpen] = useState(false)
   const [editingMatId, setEditingMatId] = useState<string | null>(null)
   const [matTitle, setMatTitle] = useState('')
@@ -115,16 +118,26 @@ export function FacultyDashboard() {
   const [matPages, setMatPages] = useState('15')
   const [matSummary, setMatSummary] = useState('')
   const [matSectionsText, setMatSectionsText] = useState('')
+  const [matFile, setMatFile] = useState<File | null>(null)
+  const [matExistingPdfName, setMatExistingPdfName] = useState('')
+  const [matExistingPdfSize, setMatExistingPdfSize] = useState<number | undefined>(undefined)
+  const [matDragging, setMatDragging] = useState(false)
+  const [matUploadProgress, setMatUploadProgress] = useState(0)
+  const [matSaving, setMatSaving] = useState(false)
   const [matErrors, setMatErrors] = useState<Record<string, string>>({})
+  const [previewMaterial, setPreviewMaterial] = useState<StudyMaterialItem | null>(null)
 
   const load = useCallback(async () => {
     setState('loading')
     setError(null)
     try {
-      const overview = await dashboardService.loadFacultyOverview(rights)
+      const [overview, loadedMaterials] = await Promise.all([
+        dashboardService.loadFacultyOverview(rights),
+        materialService.listMaterials().catch(() => dashboardService.getStudyMaterials()),
+      ])
       setData(overview)
       setPrelimsExams(dashboardService.getPrelimsExams())
-      setMaterials(dashboardService.getStudyMaterials())
+      setMaterials(loadedMaterials)
       setState('ready')
     } catch (err) {
       const apiState = getApiState(err)
@@ -319,6 +332,10 @@ export function FacultyDashboard() {
     setMatPages('12')
     setMatSummary('')
     setMatSectionsText('')
+    setMatFile(null)
+    setMatExistingPdfName('')
+    setMatExistingPdfSize(undefined)
+    setMatUploadProgress(0)
     setMatErrors({})
     setMatModalOpen(true)
   }
@@ -330,41 +347,98 @@ export function FacultyDashboard() {
     setMatPages(String(item.pages))
     setMatSummary(item.summary)
     setMatSectionsText(item.sections.join('\n'))
+    setMatFile(null)
+    setMatExistingPdfName(item.pdfFileName ?? `${item.title}.pdf`)
+    setMatExistingPdfSize(item.pdfSizeBytes)
+    setMatUploadProgress(0)
     setMatErrors({})
     setMatModalOpen(true)
   }
 
-  function handleSaveMaterial(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault()
-    const sections = matSectionsText
-      .split('\n')
-      .map((line) => line.trim())
-      .filter(Boolean)
+  function selectMaterialPdf(file: File | null) {
+    if (!file) return
+    if (!isPdfFile(file)) {
+      setMatErrors((prev) => ({ ...prev, pdf: 'Only PDF (.pdf) files are accepted.' }))
+      return
+    }
+    if (file.size > APP_ENV.maxUploadMb * 1024 * 1024) {
+      setMatErrors((prev) => ({ ...prev, pdf: `PDF must be ${APP_ENV.maxUploadMb} MB or smaller.` }))
+      return
+    }
+    setMatErrors((prev) => {
+      const { pdf: _removed, ...rest } = prev
+      return rest
+    })
+    setMatFile(file)
+    if (!matTitle.trim()) {
+      const cleanedName = file.name.replace(/\.pdf$/i, '').replace(/[_-]+/g, ' ').trim()
+      if (cleanedName) setMatTitle(cleanedName)
+    }
+  }
 
+  function handleMaterialFileInput(event: ChangeEvent<HTMLInputElement>) {
+    const file = event.target.files?.[0] ?? null
+    selectMaterialPdf(file)
+    event.target.value = ''
+  }
+
+  function handleMaterialDrop(event: DragEvent<HTMLDivElement>) {
+    event.preventDefault()
+    setMatDragging(false)
+    const file = event.dataTransfer.files?.[0] ?? null
+    selectMaterialPdf(file)
+  }
+
+  async function handleSaveMaterial(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    const sections = matSectionsText.split('\n').map((l) => l.trim()).filter(Boolean)
     const validationErrors = validateStudyMaterialInput({
       title: matTitle,
       subject: matSubject,
       pages: Number(matPages),
       summary: matSummary,
       sections,
+      hasPdfFile: Boolean(matFile),
+      pdfFileName: matExistingPdfName || undefined,
     })
     if (Object.keys(validationErrors).length > 0) {
       setMatErrors(validationErrors)
       return
     }
-
-    const saved: StudyMaterialItem = {
-      id: editingMatId ?? `mat-${Date.now()}`,
-      title: matTitle.trim(),
-      subject: matSubject.trim(),
-      pages: Number(matPages),
-      updatedAt: 'Updated today',
-      summary: matSummary.trim(),
-      sections,
+    const existing = editingMatId ? materials.find((m) => m.id === editingMatId) ?? null : null
+    setMatSaving(true)
+    setMatUploadProgress(0)
+    try {
+      const { item, items } = await materialService.saveMaterial({
+        id: editingMatId,
+        title: matTitle,
+        subject: matSubject,
+        pages: Number(matPages),
+        summary: matSummary,
+        sections,
+        file: matFile,
+        existing,
+        onUploadProgress: (pct) => setMatUploadProgress(pct),
+      })
+      setMaterials(items)
+      setMatModalOpen(false)
+      setNotice(`Study material PDF "${item.title}" saved and synced to learners.`)
+    } catch (err) {
+      setMatErrors({ submit: getErrorMessage(err, 'Failed to upload study material PDF.') })
+    } finally {
+      setMatSaving(false)
     }
-    setMaterials(dashboardService.saveStudyMaterial(saved))
-    setMatModalOpen(false)
-    setNotice(`Study material "${saved.title}" saved and synced to learners.`)
+  }
+
+  async function handleDeleteMaterial(item: StudyMaterialItem) {
+    try {
+      const next = await materialService.deleteMaterial(item.id)
+      setMaterials(next)
+      if (previewMaterial?.id === item.id) setPreviewMaterial(null)
+      setNotice(`Deleted "${item.title}".`)
+    } catch (err) {
+      setError(getErrorMessage(err, 'Failed to delete study material.'))
+    }
   }
 
   if (state === 'loading') return <AsyncState state="loading" />
@@ -422,16 +496,6 @@ export function FacultyDashboard() {
 
       {notice && <Alert variant="success">{notice}</Alert>}
       {error && <Alert variant="error">{error}</Alert>}
-
-      {ceilingTier !== 'full' && (
-        <CeilingNotice
-          rights={rights}
-          subjects={subjects}
-          screenTitle="Faculty workspace"
-          showModuleBreakdown={ceilingTier === 'limited'}
-        />
-      )}
-
       {ceilingTier !== 'empty' && (
         <>
           <WorkspaceTabs tabs={tabs} active={tab} onChange={setTab} />
@@ -606,53 +670,83 @@ export function FacultyDashboard() {
           {tab === 'materials' && canViewMaterials && (
             <Card className="space-y-4">
               <SectionHeader
-                title="Study material modules"
-                description="Publish or update revision digests visible to students."
+                title="Study material PDFs"
+                description="Upload and manage PDF notes and revision booklets for learners."
                 action={
-                  canPublishTests ? (
+                  canEditMaterials ? (
                     <Button size="sm" onClick={openNewMaterial}>
-                      <Plus size={14} className="mr-1.5" />
-                      Add material
+                      <Upload size={14} className="mr-1.5" />
+                      Upload PDF material
                     </Button>
                   ) : null
                 }
               />
-              <div className="grid gap-4 md:grid-cols-2">
-                {materials.map((item) => (
-                  <div
-                    key={item.id}
-                    className="flex flex-col justify-between rounded-lg border border-border bg-surface p-4"
-                  >
-                    <div>
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="text-xs font-semibold text-primary">{item.subject}</span>
-                        <span className="text-xs text-muted">{item.pages} pages</span>
+              {materials.length === 0 ? (
+                <AsyncState
+                  state="empty"
+                  title="No PDF study materials yet"
+                  description="Upload a PDF booklet or revision notes to share with learners."
+                  action={
+                    canEditMaterials ? (
+                      <Button size="sm" onClick={openNewMaterial}>
+                        <Upload size={14} className="mr-1.5" />
+                        Upload PDF material
+                      </Button>
+                    ) : undefined
+                  }
+                />
+              ) : (
+                <div className="grid gap-4 md:grid-cols-2">
+                  {materials.map((item) => (
+                    <div
+                      key={item.id}
+                      className="flex flex-col justify-between rounded-lg border border-border bg-surface p-4"
+                    >
+                      <div>
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-xs font-semibold text-primary">{item.subject}</span>
+                          <span className="inline-flex items-center gap-1 rounded bg-rose-500/10 px-1.5 py-0.5 text-[11px] font-semibold text-rose-700">
+                            <FileText size={11} aria-hidden="true" />
+                            PDF {'\u00b7'} {item.pages} pages
+                          </span>
+                        </div>
+                        <h3 className="mt-1.5 text-sm font-semibold text-foreground-strong">
+                          {item.title}
+                        </h3>
+                        <p className="mt-1 text-xs text-muted">{item.summary}</p>
+                        {item.pdfFileName && (
+                          <p className="mt-2 truncate font-mono text-[11px] text-muted">
+                            {item.pdfFileName}
+                            {item.pdfSizeBytes ? ` (${formatFileSize(item.pdfSizeBytes)})` : ''}
+                          </p>
+                        )}
                       </div>
-                      <h3 className="mt-1 text-sm font-semibold text-foreground-strong">
-                        {item.title}
-                      </h3>
-                      <p className="mt-1 text-xs text-muted">{item.summary}</p>
+                      <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-border pt-3">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <Button variant="outline" size="sm" onClick={() => setPreviewMaterial(item)}>
+                            <Eye size={13} className="mr-1" />
+                            Preview PDF
+                          </Button>
+                          <Button variant="ghost" size="sm" onClick={() => materialService.downloadMaterialPdf(item)}>
+                            <Download size={13} className="mr-1" />
+                            Download
+                          </Button>
+                        </div>
+                        {canEditMaterials && (
+                          <div className="flex items-center gap-1.5">
+                            <Button variant="outline" size="sm" onClick={() => openEditMaterial(item)}>
+                              Edit
+                            </Button>
+                            <Button variant="ghost" size="sm" onClick={() => void handleDeleteMaterial(item)}>
+                              Remove
+                            </Button>
+                          </div>
+                        )}
+                      </div>
                     </div>
-                    {canPublishTests && (
-                      <div className="mt-3 flex justify-end gap-2 border-t border-border pt-3">
-                        <Button variant="outline" size="sm" onClick={() => openEditMaterial(item)}>
-                          Edit
-                        </Button>
-                        <Button
-                          variant="ghost"
-                          size="sm"
-                          onClick={() => {
-                            setMaterials(dashboardService.deleteStudyMaterial(item.id))
-                            setNotice(`Deleted "${item.title}".`)
-                          }}
-                        >
-                          Remove
-                        </Button>
-                      </div>
-                    )}
-                  </div>
-                ))}
-              </div>
+                  ))}
+                </div>
+              )}
             </Card>
           )}
 
@@ -946,50 +1040,112 @@ export function FacultyDashboard() {
         </form>
       </Dialog>
 
-      {/* Study Material Editor Dialog */}
+      {/* Study Material PDF Upload / Editor Dialog */}
       <Dialog
         open={matModalOpen}
-        onClose={() => setMatModalOpen(false)}
-        title={editingMatId ? 'Edit study material' : 'Add study material'}
+        onClose={() => !matSaving && setMatModalOpen(false)}
+        title={editingMatId ? 'Edit PDF study material' : 'Upload PDF study material'}
         className="max-w-xl"
       >
-        <form onSubmit={handleSaveMaterial} className="space-y-4">
+        <form onSubmit={(e) => void handleSaveMaterial(e)} className="space-y-4">
+          {matErrors.submit && <Alert variant="error">{matErrors.submit}</Alert>}
+          <div className="space-y-1.5">
+            <label className="text-sm font-medium text-foreground">PDF document *</label>
+            <input ref={pdfInputRef} type="file" accept=".pdf,application/pdf" onChange={handleMaterialFileInput} className="hidden" />
+            <div
+              onDragOver={(e) => { e.preventDefault(); setMatDragging(true) }}
+              onDragLeave={() => setMatDragging(false)}
+              onDrop={handleMaterialDrop}
+              onClick={() => !matSaving && pdfInputRef.current?.click()}
+              className={`cursor-pointer rounded-lg border border-dashed p-4 text-center transition-colors ${matDragging ? 'border-primary bg-primary-soft/30' : 'border-border bg-surface hover:border-primary/60'}`}
+            >
+              <Upload size={20} className="mx-auto text-primary" aria-hidden="true" />
+              <p className="mt-1.5 text-xs font-medium text-foreground-strong">Drop a PDF here or click to browse</p>
+              <p className="mt-0.5 text-[11px] text-muted">PDF format only (.pdf) {'\u00b7'} Max {APP_ENV.maxUploadMb} MB</p>
+            </div>
+            {(matFile || matExistingPdfName) && (
+              <div className="flex items-center justify-between gap-2 rounded-md border border-border bg-card px-3 py-2 text-xs">
+                <div className="flex min-w-0 items-center gap-2">
+                  <FileText size={14} className="shrink-0 text-rose-600" aria-hidden="true" />
+                  <span className="truncate font-medium text-foreground-strong">{matFile ? matFile.name : matExistingPdfName}</span>
+                  <span className="shrink-0 text-muted">({formatFileSize(matFile ? matFile.size : matExistingPdfSize)})</span>
+                </div>
+                {matFile && (
+                  <button type="button" disabled={matSaving} onClick={() => setMatFile(null)} className="shrink-0 text-xs text-danger hover:underline">Clear</button>
+                )}
+              </div>
+            )}
+            {matErrors.pdf && <p className="text-xs text-danger">{matErrors.pdf}</p>}
+            {matSaving && matUploadProgress > 0 && (
+              <div className="space-y-1">
+                <div className="h-1.5 w-full overflow-hidden rounded-full bg-border">
+                  <div className="h-full bg-primary transition-all" style={{ width: `${matUploadProgress}%` }} />
+                </div>
+                <p className="text-right text-[11px] text-muted">Uploading {matUploadProgress}%</p>
+              </div>
+            )}
+          </div>
           <FormField label="Title *" htmlFor="mat-title" error={matErrors.title}>
-            <Input id="mat-title" value={matTitle} onChange={(e) => setMatTitle(e.target.value)} required />
+            <Input id="mat-title" value={matTitle} onChange={(e) => setMatTitle(e.target.value)} disabled={matSaving} required />
           </FormField>
           <div className="grid gap-3 sm:grid-cols-2">
             <FormField label="Subject *" htmlFor="mat-sub" error={matErrors.subject}>
-              <Input id="mat-sub" value={matSubject} onChange={(e) => setMatSubject(e.target.value)} required />
+              <Input id="mat-sub" value={matSubject} onChange={(e) => setMatSubject(e.target.value)} disabled={matSaving} required />
             </FormField>
             <FormField label="Pages *" htmlFor="mat-pages" error={matErrors.pages}>
-              <Input id="mat-pages" type="number" min={1} value={matPages} onChange={(e) => setMatPages(e.target.value)} required />
+              <Input id="mat-pages" type="number" min={1} value={matPages} onChange={(e) => setMatPages(e.target.value)} disabled={matSaving} required />
             </FormField>
           </div>
           <FormField label="Summary *" htmlFor="mat-summary" error={matErrors.summary}>
-            <Input id="mat-summary" value={matSummary} onChange={(e) => setMatSummary(e.target.value)} required />
+            <Input id="mat-summary" value={matSummary} onChange={(e) => setMatSummary(e.target.value)} disabled={matSaving} required />
           </FormField>
-          <FormField
-            label="Syllabus points (one per line) *"
-            htmlFor="mat-sections"
-            error={matErrors.sections}
-          >
+          <FormField label="Key topics / chapter outline (optional, one per line)" htmlFor="mat-sections" error={matErrors.sections}>
             <textarea
               id="mat-sections"
-              rows={4}
+              rows={3}
               value={matSectionsText}
               onChange={(e) => setMatSectionsText(e.target.value)}
-              placeholder="Enter one revision point per line..."
+              placeholder="Optional topic index shown alongside the PDF viewer..."
+              disabled={matSaving}
               className="w-full rounded-md border border-border bg-surface-elevated px-3 py-2 text-sm text-foreground outline-none focus:border-ring focus:ring-2 focus:ring-ring/20"
-              required
             />
           </FormField>
           <div className="flex justify-end gap-2">
-            <Button variant="outline" onClick={() => setMatModalOpen(false)}>
-              Cancel
-            </Button>
-            <Button type="submit">Save material</Button>
+            <Button variant="outline" onClick={() => setMatModalOpen(false)} disabled={matSaving}>Cancel</Button>
+            <Button type="submit" loading={matSaving}>{editingMatId ? 'Update PDF material' : 'Upload PDF material'}</Button>
           </div>
         </form>
+      </Dialog>
+
+      <Dialog
+        open={Boolean(previewMaterial)}
+        onClose={() => setPreviewMaterial(null)}
+        title={previewMaterial?.title ?? 'PDF Study Material'}
+        className="max-w-4xl"
+      >
+        {previewMaterial && (
+          <div className="space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="font-semibold text-primary">{previewMaterial.subject}</span>
+                <span className="text-muted">
+                  {'\u00b7'} {previewMaterial.pages} pages
+                  {previewMaterial.pdfFileName ? ` \u00b7 ${previewMaterial.pdfFileName}` : ''}
+                </span>
+              </div>
+              <Button type="button" variant="outline" size="sm" onClick={() => materialService.downloadMaterialPdf(previewMaterial)}>
+                <Download size={13} className="mr-1.5" />
+                Download PDF
+              </Button>
+            </div>
+            <div className="overflow-hidden rounded-lg border border-border bg-surface">
+              <iframe title={previewMaterial.title} src={materialService.resolvePdfUrl(previewMaterial)} className="h-[62vh] w-full bg-white" />
+            </div>
+            <div className="flex justify-end">
+              <Button variant="outline" onClick={() => setPreviewMaterial(null)}>Close</Button>
+            </div>
+          </div>
+        )}
       </Dialog>
     </div>
   )

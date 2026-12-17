@@ -27,9 +27,10 @@ export interface ContactIn {
 
 export interface ContactAccepted {
   message: string
+  id?: string
+  lead_id?: string
 }
 
-/** UI state for the public enquiry form. */
 export interface ContactInquiry {
   name: string
   email: string
@@ -57,6 +58,20 @@ export type ContactFieldErrors = Partial<Record<keyof ContactInquiry, string>>
 export interface LeadAssignee {
   id: string
   display_name: string
+  email?: string | null
+}
+
+export interface LeadSummaryMetrics {
+  total?: number
+  new?: number
+  contacted?: number
+  closed?: number
+  erased?: number
+  deleted?: number
+  unassigned?: number
+  follow_ups_due?: number
+  by_status?: Record<string, number>
+  [key: string]: unknown
 }
 
 export interface LeadSummary {
@@ -69,6 +84,7 @@ export interface LeadSummary {
   status: ContactStatus
   version?: number
   allowed_transitions?: ContactStatus[]
+  erased_at?: string | null
   created_at: string
 }
 
@@ -117,6 +133,12 @@ export interface LeadActivityOut {
   contact_id: string
   kind: string
   actor_id: string
+  actor_name?: string | null
+  actor?: {
+    id?: string
+    display_name?: string | null
+    name?: string | null
+  } | null
   data: Record<string, unknown>
   created_at: string
 }

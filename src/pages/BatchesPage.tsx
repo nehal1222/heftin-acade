@@ -23,7 +23,6 @@ import { getErrorMessage, getFieldErrors } from '@/lib/axios'
 import { getApiState, type ApiStateKind } from '@/lib/api-state'
 import { loadBatchesWithOptionalDepartments } from '@/lib/batches-loader'
 import { AsyncState } from '@/components/ui/AsyncState'
-import { CeilingNotice } from '@/components/ui/CeilingNotice'
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog'
 import { getCeilingTier } from '@/lib/rights'
 
@@ -301,14 +300,6 @@ export function BatchesPage() {
     <AppLayout>
       <div className="mx-auto max-w-6xl space-y-6">
         {apiState === 'forbidden' ? <AsyncState state="forbidden" /> : <>
-        {ceilingTier !== 'full' && (
-          <CeilingNotice
-            rights={effectiveRights}
-            subjects={subjects}
-            screenTitle="Batches"
-            showModuleBreakdown={ceilingTier === 'limited'}
-          />
-        )}
         {/* Page Header */}
         <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
           <div className="space-y-1">

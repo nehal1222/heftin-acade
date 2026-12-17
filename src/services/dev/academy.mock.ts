@@ -3,9 +3,14 @@ import type { ModuleOut, RightOut, CatalogFilterParams } from '@/types/catalog'
 import type {
   ContactAccepted,
   ContactIn,
+  ContactStatus,
   ContactUpdate,
+  CreateLeadActivityIn,
+  LeadActivityOut,
+  LeadAssignee,
   LeadDetail,
   LeadSummary,
+  LeadSummaryMetrics,
   PrivacyNoticeOut,
 } from '@/types/contact'
 import type {
@@ -853,6 +858,12 @@ const DEFAULT_CUSTOM_MODULES: CustomModule[] = [
   },
 ]
 
+function allowedTransitionsForLead(status: ContactStatus): ContactStatus[] {
+  if (status === 'new') return ['contacted']
+  if (status === 'contacted') return ['closed']
+  return ['contacted']
+}
+
 const DEFAULT_LEADS: LeadDetail[] = [
   {
     id: 'lead-101',
@@ -870,9 +881,16 @@ const DEFAULT_LEADS: LeadDetail[] = [
     exam_families: ['UPSC', 'State exams'],
     consent: true,
     consent_version: 'v1.2',
+    utm_source: 'website',
+    utm_medium: 'organic',
+    utm_campaign: 'academy-onboarding',
     internal_notes: 'High-priority institute onboarding inquiry.',
+    follow_up_at: null,
+    version: 1,
+    allowed_transitions: ['contacted'],
     outcome: 'none',
     created_account_id: null,
+    assigned_to: null,
     closed_at: null,
     erased_at: null,
     created_at: '2026-04-08T09:20:00Z',
@@ -894,9 +912,16 @@ const DEFAULT_LEADS: LeadDetail[] = [
     exam_families: ['NEET', 'JEE'],
     consent: true,
     consent_version: 'v1.2',
+    utm_source: 'linkedin',
+    utm_medium: 'referral',
+    utm_campaign: 'neet-2027',
     internal_notes: 'Product demo scheduled for Thursday 3 PM IST.',
+    follow_up_at: '2026-12-18T09:30:00Z',
+    version: 2,
+    allowed_transitions: ['closed'],
     outcome: 'none',
     created_account_id: null,
+    assigned_to: { id: 'usr-super-1', display_name: 'Platform Admin' },
     closed_at: null,
     erased_at: null,
     created_at: '2026-04-06T14:45:00Z',
@@ -918,13 +943,52 @@ const DEFAULT_LEADS: LeadDetail[] = [
     exam_families: ['JEE', 'NEET'],
     consent: true,
     consent_version: 'v1.2',
+    utm_source: null,
+    utm_medium: null,
+    utm_campaign: null,
     internal_notes: 'Approved and provisioned.',
+    follow_up_at: null,
+    version: 3,
+    allowed_transitions: ['contacted'],
     outcome: 'approved',
     created_account_id: 'ACC-1003',
+    assigned_to: { id: 'usr-super-1', display_name: 'Platform Admin' },
     closed_at: '2026-04-03T16:00:00Z',
     erased_at: null,
     created_at: '2026-03-30T11:00:00Z',
     updated_at: '2026-04-03T16:00:00Z',
+  },
+]
+
+const DEFAULT_LEAD_ASSIGNEES: LeadAssignee[] = [
+  { id: 'usr-super-1', display_name: 'Platform Admin', email: 'superadmin@heftin.edu' },
+  { id: 'usr-101', display_name: 'Ananya Deshmukh', email: 'admin@heftin.edu' },
+  { id: 'usr-104', display_name: 'Rohan Nair', email: 'rohan.nair@heftin.edu' },
+]
+
+const DEFAULT_LEAD_ACTIVITIES: LeadActivityOut[] = [
+  {
+    id: 'act-102-1',
+    contact_id: 'lead-102',
+    kind: 'follow_up',
+    actor_id: 'usr-super-1',
+    actor_name: 'Platform Admin',
+    data: {
+      text: 'Scheduled initial walkthrough call for NEET 2027 question bank demo.',
+      follow_up_at: '2026-12-18T09:30:00Z',
+    },
+    created_at: '2026-04-07T10:15:00Z',
+  },
+  {
+    id: 'act-103-1',
+    contact_id: 'lead-103',
+    kind: 'note',
+    actor_id: 'usr-super-1',
+    actor_name: 'Platform Admin',
+    data: {
+      text: 'Account provisioned and onboarding credentials shared.',
+    },
+    created_at: '2026-04-03T16:00:00Z',
   },
 ]
 
@@ -1751,6 +1815,40 @@ export const devAcademyMock = {
     writeStore('custom_modules', list.filter((item) => item.id !== id))
   },
 
+  getLeadSummary(): LeadSummaryMetrics {
+    const leads = readStore<LeadDetail[]>('leads', DEFAULT_LEADS)
+    const active = leads.filter((l) => !l.erased_at)
+    const erased = leads.filter((l) => Boolean(l.erased_at)).length
+    const newCount = active.filter((l) => l.status === 'new').length
+    const contactedCount = active.filter((l) => l.status === 'contacted').length
+    const closedCount = active.filter((l) => l.status === 'closed').length
+    const unassignedCount = active.filter((l) => !l.assigned_to).length
+    return {
+      total: leads.length,
+      new: newCount,
+      contacted: contactedCount,
+      closed: closedCount,
+      erased,
+      unassigned: unassignedCount,
+      by_status: {
+        new: newCount,
+        contacted: contactedCount,
+        closed: closedCount,
+      },
+    }
+  },
+
+  getLeadAssignees(): LeadAssignee[] {
+    return DEFAULT_LEAD_ASSIGNEES
+  },
+
+  listLeadActivities(leadId: string): LeadActivityOut[] {
+    const all = readStore<LeadActivityOut[]>('lead_activities', DEFAULT_LEAD_ACTIVITIES)
+    return all
+      .filter((item) => item.contact_id === leadId)
+      .sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime())
+  },
+
   // ---- Leads & Enquiries ----
   listLeads(status?: string): { total: number; items: LeadSummary[] } {
     let leads = readStore<LeadDetail[]>('leads', DEFAULT_LEADS)
@@ -1768,8 +1866,11 @@ export const devAcademyMock = {
   createLead(payload: ContactIn): ContactAccepted {
     const leads = readStore<LeadDetail[]>('leads', DEFAULT_LEADS)
     const now = new Date().toISOString()
+    const dateStamp = now.slice(0, 10).replace(/-/g, '')
+    const suffix = Math.random().toString(36).slice(2, 6).toUpperCase()
+    const leadId = `LEAD-${dateStamp}-${suffix}`
     const created: LeadDetail = {
-      id: `lead-${Date.now()}`,
+      id: leadId,
       name: payload.name.trim(),
       email: payload.email.trim(),
       phone: payload.phone ?? null,
@@ -1784,16 +1885,27 @@ export const devAcademyMock = {
       exam_families: payload.exam_families ?? null,
       consent: payload.consent,
       consent_version: payload.consent_version,
+      utm_source: payload.utm_source ?? null,
+      utm_medium: payload.utm_medium ?? null,
+      utm_campaign: payload.utm_campaign ?? null,
       internal_notes: null,
+      follow_up_at: null,
+      version: 1,
+      allowed_transitions: allowedTransitionsForLead('new'),
       outcome: 'none',
       created_account_id: null,
+      assigned_to: null,
       closed_at: null,
       erased_at: null,
       created_at: now,
       updated_at: now,
     }
     writeStore('leads', [created, ...leads])
-    return { message: 'Thank you! Your request has been recorded by the Heftin Academy team.' }
+    return {
+      message: 'Thank you! Your request has been recorded by the Heftin Academy team.',
+      id: leadId,
+      lead_id: leadId,
+    }
   },
 
   updateLead(leadId: string, payload: ContactUpdate): LeadDetail {
@@ -1802,19 +1914,97 @@ export const devAcademyMock = {
     let updated: LeadDetail | undefined
     const next = leads.map((l) => {
       if (l.id !== leadId) return l
+      const currentVersion = typeof l.version === 'number' ? l.version : 1
+      if (payload.expected_version !== currentVersion) {
+        throw new Error(
+          `Lead version conflict: expected ${payload.expected_version}, current is ${currentVersion}. Reload and retry.`,
+        )
+      }
+      const nextStatus = payload.status ?? l.status
+      if (nextStatus !== l.status) {
+        const allowed = allowedTransitionsForLead(l.status)
+        if (!allowed.includes(nextStatus)) {
+          throw new Error(`Invalid status transition from "${l.status}" to "${nextStatus}".`)
+        }
+      }
+      if (nextStatus === 'closed' && payload.outcome && payload.outcome !== 'rejected' && payload.outcome !== 'none') {
+        throw new Error('Closing a lead only accepts outcome "rejected" or "none".')
+      }
+      const matchedAssignee = payload.assigned_to
+        ? DEFAULT_LEAD_ASSIGNEES.find((a) => a.id === payload.assigned_to)
+        : undefined
+      const nextAssignee =
+        payload.assigned_to === undefined
+          ? l.assigned_to ?? null
+          : payload.assigned_to
+            ? matchedAssignee ?? { id: payload.assigned_to, display_name: payload.assigned_to }
+            : null
       updated = {
         ...l,
-        status: payload.status ?? l.status,
+        status: nextStatus,
+        allowed_transitions: allowedTransitionsForLead(nextStatus),
         internal_notes:
           payload.internal_notes !== undefined ? payload.internal_notes : l.internal_notes,
         outcome: payload.outcome ?? l.outcome,
-        closed_at: payload.status === 'closed' ? now : l.closed_at,
+        assigned_to: nextAssignee,
+        follow_up_at:
+          payload.follow_up_at !== undefined ? payload.follow_up_at : (l.follow_up_at ?? null),
+        version: currentVersion + 1,
+        closed_at: nextStatus === 'closed' ? now : nextStatus === 'contacted' ? null : l.closed_at,
         updated_at: now,
       }
       return updated
     })
     writeStore('leads', next)
     return updated ?? next[0]
+  },
+
+  createLeadActivity(leadId: string, payload: CreateLeadActivityIn): LeadActivityOut {
+    const leads = readStore<LeadDetail[]>('leads', DEFAULT_LEADS)
+    const now = new Date().toISOString()
+    const target = leads.find((l) => l.id === leadId)
+    if (!target) {
+      throw new Error('Lead not found.')
+    }
+    const currentVersion = typeof target.version === 'number' ? target.version : 1
+    if (payload.expected_version !== currentVersion) {
+      throw new Error(
+        `Lead version conflict: expected ${payload.expected_version}, current is ${currentVersion}. Reload and retry.`,
+      )
+    }
+
+    writeStore(
+      'leads',
+      leads.map((l) =>
+        l.id === leadId
+          ? {
+              ...l,
+              version: currentVersion + 1,
+              follow_up_at: payload.follow_up_at ?? l.follow_up_at ?? null,
+              updated_at: now,
+            }
+          : l,
+      ),
+    )
+
+    const activity: LeadActivityOut = {
+      id: `act-${Date.now()}`,
+      contact_id: leadId,
+      kind: payload.kind,
+      actor_id: 'usr-super-1',
+      actor_name: 'Platform Admin',
+      data: {
+        text: payload.text.trim(),
+        ...(payload.follow_up_at ? { follow_up_at: payload.follow_up_at } : {}),
+      },
+      created_at: now,
+    }
+    const existingActivities = readStore<LeadActivityOut[]>(
+      'lead_activities',
+      DEFAULT_LEAD_ACTIVITIES,
+    )
+    writeStore('lead_activities', [activity, ...existingActivities])
+    return activity
   },
 
   eraseLead(leadId: string): void {
@@ -1826,10 +2016,11 @@ export const devAcademyMock = {
         l.id === leadId
           ? {
               ...l,
-              name: '[Erased]',
+              name: null,
               email: null,
               phone: null,
-              message: '[Personal data erased]',
+              company_name: null,
+              message: null,
               erased_at: now,
               updated_at: now,
             }
@@ -1837,7 +2028,6 @@ export const devAcademyMock = {
       ),
     )
   },
-
   getNotice(): PrivacyNoticeOut {
     return {
       version: 'v1.2',

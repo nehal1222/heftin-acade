@@ -305,6 +305,7 @@ export function BatchAccessSection({
         ? 'Add Student'
         : 'Add Access'
 
+  if ((mode as string) === 'student') return null
   return (
     <Card className="space-y-5 p-6 sm:p-7">
       <SectionHeader

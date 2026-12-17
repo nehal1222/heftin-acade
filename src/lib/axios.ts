@@ -285,7 +285,20 @@ export function getErrorMessage(
         : getMessage(body) ?? 'Too many requests. Try again later.'
     }
     if (isRecord(body)) {
-      return getMessage(body.message) ?? getMessage(body.detail) ?? fallback
+      const serverMsg =
+        getMessage(body.message) ??
+        getMessage(body.detail) ??
+        getMessage(body.error)
+      if (serverMsg) return serverMsg
+      if (isRecord(body.detail)) {
+        const detailMsg = getMessage(body.detail.message) ?? getMessage(body.detail.msg)
+        if (detailMsg) return detailMsg
+      }
+    } else if (typeof body === 'string') {
+      const trimmed = body.trim()
+      if (trimmed && !trimmed.startsWith('<') && trimmed.length <= 240) {
+        return trimmed
+      }
     }
     if (error.code === 'ERR_NETWORK' || !error.response) {
       return 'Unable to reach the server. Check your internet connection or API URL.'
@@ -293,7 +306,7 @@ export function getErrorMessage(
     if (error.response?.status === 401 && urlPath(error) === '/auth/login') {
       return 'Invalid email or password. Please check your details and try again.'
     }
-    return fallback
+    return error.response?.status ? `${fallback} (HTTP ${error.response.status})` : fallback
   }
 
   if (error instanceof Error && error.message) {

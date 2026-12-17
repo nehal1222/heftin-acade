@@ -1,5 +1,6 @@
 import {
   Activity,
+  BookMarked,
   BarChart3,
   BookOpen,
   Building2,
@@ -253,6 +254,7 @@ export function getSidebarGroups(
         ...(hasAny([RIGHTS.TESTS_PUBLISH, RIGHTS.MATERIAL_EDIT])
           ? [{ label: 'Question Bank', to: ACADEMY_ROUTES.QUESTION_BANK, icon: HelpCircle }]
           : []),
+        ...(hasAny([RIGHTS.TESTS_VIEW, RIGHTS.MATERIAL_VIEW, RIGHTS.TESTS_PUBLISH, RIGHTS.MATERIAL_EDIT]) ? [{ label: 'PYQ Archive', to: ACADEMY_ROUTES.PYQS, icon: BookMarked }] : []),
         ...(hasAny([RIGHTS.TESTS_VIEW, RIGHTS.ATTENDANCE_VIEW])
           ? [{ label: 'Analytics', to: ACADEMY_ROUTES.ANALYTICS, icon: BarChart3 }]
           : []),

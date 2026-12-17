@@ -29,19 +29,35 @@ function toLeadItem(raw: unknown): DashboardLeadItem | null {
   const id = typeof r.id === 'string' ? r.id : ''
   if (!id) return null
 
+  const erasedAt =
+    typeof r.erased_at === 'string' && r.erased_at.trim() ? r.erased_at : null
+  const rawName =
+    typeof r.name === 'string'
+      ? r.name.trim()
+      : typeof r.full_name === 'string'
+        ? r.full_name.trim()
+        : ''
+  const rawEmail = typeof r.email === 'string' ? r.email.trim() : ''
+  const isErased =
+    Boolean(erasedAt) ||
+    rawName.toLowerCase() === '[erased]' ||
+    (!rawName && !rawEmail)
+
   return {
     id,
-    name: typeof r.name === 'string' ? r.name : typeof r.full_name === 'string' ? r.full_name : 'Unnamed',
-    email: typeof r.email === 'string' ? r.email : '',
+    name: rawName || (isErased ? '[Erased]' : 'Unnamed'),
+    email: rawEmail,
     organization:
-      typeof r.company_name === 'string'
+      typeof r.company_name === 'string' && r.company_name.trim()
         ? r.company_name
-        : typeof r.organization === 'string'
+        : typeof r.organization === 'string' && r.organization.trim()
           ? r.organization
-          : '—',
+          : '\u2014',
     category: typeof r.category === 'string' ? r.category : 'general',
     status: typeof r.status === 'string' ? r.status : 'new',
     createdAt: typeof r.created_at === 'string' ? r.created_at : null,
+    erasedAt,
+    isErased,
   }
 }
 

@@ -1037,12 +1037,18 @@ export const developmentAuthService = {
       throw new Error('Active session required to update your profile.')
     }
 
+    const isLearnerAccount =
+      Boolean(account.user.access?.student) || account.user.role?.name === 'individual'
+    const existingProfile = account.user.profile
+    const nextPreferredSubjects =
+      payload.preferred_subjects ?? existingProfile?.preferred_subjects ?? []
+
     const updatedUser: AuthUser = {
       ...account.user,
       full_name: payload.full_name?.trim() || account.user.full_name,
       mobile: payload.mobile !== undefined ? payload.mobile : account.user.mobile,
       subjects:
-        payload.preferred_subjects.length > 0
+        isLearnerAccount && payload.preferred_subjects && payload.preferred_subjects.length > 0
           ? payload.preferred_subjects.map((subj) => ({
               code: subj.toLowerCase().replace(/[^a-z0-9]+/g, '-'),
               display_name: subj,
@@ -1050,14 +1056,18 @@ export const developmentAuthService = {
             }))
           : account.user.subjects,
       profile: {
-        target_exam: payload.target_exam,
-        target_year: payload.target_year,
-        preferred_subjects: payload.preferred_subjects,
-        study_hours_per_week: payload.study_hours_per_week,
-        city: payload.city.trim(),
-        bio: payload.bio?.trim() || '',
-        email_verified: true,
-        profile_completed: true,
+        target_exam: payload.target_exam ?? existingProfile?.target_exam ?? '',
+        target_year: payload.target_year ?? existingProfile?.target_year ?? '',
+        preferred_subjects: nextPreferredSubjects,
+        study_hours_per_week:
+          payload.study_hours_per_week ?? existingProfile?.study_hours_per_week ?? 0,
+        city: payload.city !== undefined ? payload.city.trim() : (existingProfile?.city ?? ''),
+        bio: payload.bio !== undefined ? payload.bio.trim() : (existingProfile?.bio ?? ''),
+        email_verified: existingProfile?.email_verified ?? true,
+        profile_completed: Boolean(
+          existingProfile?.profile_completed ||
+            (payload.target_exam && payload.city && nextPreferredSubjects.length > 0),
+        ),
       },
     }
 

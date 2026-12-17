@@ -1,0 +1,209 @@
+import api from '@/lib/axios'
+import { extractPagedItems, unwrapApiData } from '@/lib/api-response'
+import { getAccessToken } from '@/lib/storage'
+import { academyWorkspaceService } from '@/services/academy-workspace.service'
+import { developmentAuthService } from '@/services/development-auth.service'
+import type {
+  AuditLogCategory,
+  AuditLogListParams,
+  AuditLogPage,
+  AuditLogRecord,
+} from '@/types/audit-log'
+
+function isDevSession(): boolean {
+  return (
+    typeof window !== 'undefined' &&
+    developmentAuthService.shouldUseLocalStore(getAccessToken())
+  )
+}
+
+function normalizeCategory(rawCategory: unknown, actionText: string): AuditLogCategory {
+  if (typeof rawCategory === 'string') {
+    const lower = rawCategory.trim().toLowerCase()
+    if (lower === 'access' || lower === 'role' || lower === 'roles' || lower === 'auth' || lower === 'users' || lower === 'permissions') return 'access'
+    if (lower === 'exams' || lower === 'exam' || lower === 'tests' || lower === 'questions' || lower === 'question_bank') return 'exams'
+    if (lower === 'organization' || lower === 'org' || lower === 'organizations' || lower === 'batches' || lower === 'departments' || lower === 'modules') return 'organization'
+    if (lower === 'attendance') return 'attendance'
+    if (lower === 'system' || lower === 'settings') return 'system'
+  }
+  const act = actionText.toLowerCase()
+  if (act.includes('attendance')) return 'attendance'
+  if (act.includes('exam') || act.includes('question') || act.includes('pyq') || act.includes('prelims') || act.includes('mains')) return 'exams'
+  if (act.includes('role') || act.includes('right') || act.includes('batch') || act.includes('access') || act.includes('login') || act.includes('password')) return 'access'
+  if (act.includes('org') || act.includes('academy') || act.includes('module') || act.includes('ceiling') || act.includes('department')) return 'organization'
+  return 'system'
+}
+
+function formatTimestamp(value: unknown): string {
+  if (typeof value !== 'string' || !value.trim()) return 'Recently'
+  const parsed = Date.parse(value)
+  if (Number.isFinite(parsed) && /^\d{4}-\d{2}-\d{2}/.test(value.trim())) {
+    return new Date(parsed).toLocaleString()
+  }
+  return value.trim()
+}
+
+export function normalizeAuditLogRecord(raw: unknown, index = 0): AuditLogRecord | null {
+  if (!raw || typeof raw !== 'object') return null
+  const r = raw as Record<string, unknown>
+  const actorObj =
+    r.actor && typeof r.actor === 'object' && !Array.isArray(r.actor)
+      ? (r.actor as Record<string, unknown>)
+      : r.user && typeof r.user === 'object' && !Array.isArray(r.user)
+        ? (r.user as Record<string, unknown>)
+        : null
+
+  const id =
+    (typeof r.id === 'string' && r.id) ||
+    (typeof r.log_id === 'string' && r.log_id) ||
+    (typeof r.audit_id === 'string' && r.audit_id) ||
+    `audit-${index}-${Date.now()}`
+
+  const actor =
+    (typeof r.actor === 'string' && r.actor.trim()) ||
+    (typeof r.actor_name === 'string' && r.actor_name.trim()) ||
+    (typeof r.user_name === 'string' && r.user_name.trim()) ||
+    (actorObj && typeof actorObj.full_name === 'string' && actorObj.full_name.trim()) ||
+    (actorObj && typeof actorObj.display_name === 'string' && actorObj.display_name.trim()) ||
+    (actorObj && typeof actorObj.name === 'string' && actorObj.name.trim()) ||
+    (typeof r.actor_email === 'string' && r.actor_email.trim()) ||
+    'System'
+
+  const actorEmailRaw = r.actor_email ?? r.actorEmail ?? r.user_email ?? actorObj?.email
+  const actorEmail = typeof actorEmailRaw === 'string' && actorEmailRaw.trim() ? actorEmailRaw.trim() : undefined
+
+  const actorIdRaw = r.actor_id ?? r.actorId ?? r.user_id ?? actorObj?.id
+  const actorId = typeof actorIdRaw === 'string' && actorIdRaw.trim() ? actorIdRaw.trim() : undefined
+
+  const roleObj = actorObj?.role && typeof actorObj.role === 'object' ? (actorObj.role as Record<string, unknown>) : null
+  const role =
+    (typeof r.role === 'string' && r.role.trim()) ||
+    (typeof r.actor_role === 'string' && r.actor_role.trim()) ||
+    (typeof r.role_name === 'string' && r.role_name.trim()) ||
+    (roleObj && typeof roleObj.display_name === 'string' && roleObj.display_name.trim()) ||
+    (roleObj && typeof roleObj.name === 'string' && roleObj.name.trim()) ||
+    'Member'
+
+  const action =
+    (typeof r.action === 'string' && r.action.trim()) ||
+    (typeof r.event === 'string' && r.event.trim()) ||
+    (typeof r.event_type === 'string' && r.event_type.trim()) ||
+    (typeof r.summary === 'string' && r.summary.trim()) ||
+    'Recorded audit event'
+
+  const target =
+    (typeof r.target === 'string' && r.target.trim()) ||
+    (typeof r.target_name === 'string' && r.target_name.trim()) ||
+    (typeof r.resource === 'string' && r.resource.trim()) ||
+    (typeof r.resource_name === 'string' && r.resource_name.trim()) ||
+    (typeof r.resource_type === 'string' && r.resource_type.trim()) ||
+    (typeof r.entity === 'string' && r.entity.trim()) ||
+    (typeof r.detail === 'string' && r.detail.trim()) ||
+    '-'
+
+  const orgIdRaw = r.organization_id ?? r.org_id ?? r.orgId
+  const orgId = typeof orgIdRaw === 'string' && orgIdRaw.trim() ? orgIdRaw.trim() : undefined
+
+  const orgNameRaw = r.organization_name ?? r.org_name ?? r.orgName
+  const orgName = typeof orgNameRaw === 'string' && orgNameRaw.trim() ? orgNameRaw.trim() : undefined
+
+  return {
+    id,
+    actor,
+    actorId,
+    actorEmail,
+    orgId,
+    orgName,
+    role,
+    action,
+    target,
+    category: normalizeCategory(r.category ?? r.module ?? r.resource_type, action),
+    timestamp: formatTimestamp(r.created_at ?? r.timestamp ?? r.occurred_at),
+  }
+}
+
+function sanitizeParams(params?: AuditLogListParams): Record<string, unknown> | undefined {
+  if (!params) return undefined
+  const clean: Record<string, unknown> = {}
+  for (const [key, value] of Object.entries(params)) {
+    if (value === undefined || value === null || value === '' || value === 'all') continue
+    clean[key] = value
+  }
+  return Object.keys(clean).length > 0 ? clean : undefined
+}
+
+export const auditLogService = {
+  async listAuditLogsPage(params?: AuditLogListParams): Promise<AuditLogPage> {
+    const requestedPage = Math.max(1, params?.page ?? 1)
+    const requestedPageSize = Math.max(1, params?.page_size ?? params?.limit ?? 25)
+
+    if (isDevSession()) {
+      let items: AuditLogRecord[] = academyWorkspaceService.listActivity().map((entry) => ({
+        id: entry.id,
+        actor: entry.actor,
+        actorId: entry.actorId,
+        actorEmail: entry.actorEmail,
+        orgId: entry.orgId,
+        role: entry.role,
+        action: entry.action,
+        target: entry.target,
+        category: entry.category,
+        timestamp: entry.timestamp,
+      }))
+
+      if (params?.organization_id) {
+        items = items.filter((entry) => (entry.orgId ? entry.orgId === params.organization_id : entry.role !== 'Super Admin'))
+      }
+      if (params?.category && params.category !== 'all') {
+        items = items.filter((entry) => entry.category === params.category)
+      }
+      if (params?.search?.trim()) {
+        const q = params.search.trim().toLowerCase()
+        items = items.filter(
+          (entry) =>
+            entry.actor.toLowerCase().includes(q) ||
+            (entry.actorEmail?.toLowerCase().includes(q) ?? false) ||
+            entry.action.toLowerCase().includes(q) ||
+            entry.target.toLowerCase().includes(q),
+        )
+      }
+      const start = (requestedPage - 1) * requestedPageSize
+      return { total: items.length, page: requestedPage, pageSize: requestedPageSize, items: items.slice(start, start + requestedPageSize) }
+    }
+
+    const { data } = await api.get<unknown>('/audit-logs/', { params: sanitizeParams(params) })
+    const unwrapped = unwrapApiData<unknown>(data)
+    let rawList: unknown[] = []
+    let total = 0
+    let page = requestedPage
+    let pageSize = requestedPageSize
+
+    if (Array.isArray(unwrapped)) {
+      rawList = unwrapped
+      total = unwrapped.length
+    } else if (unwrapped && typeof unwrapped === 'object') {
+      const obj = unwrapped as Record<string, unknown>
+      if (Array.isArray(obj.audit_logs)) rawList = obj.audit_logs
+      else if (Array.isArray(obj.logs)) rawList = obj.logs
+      else if (Array.isArray(obj.items)) rawList = obj.items
+      else if (Array.isArray(obj.results)) rawList = obj.results
+      else rawList = extractPagedItems<unknown>(data).items
+
+      total = typeof obj.total === 'number' ? obj.total : typeof obj.count === 'number' ? obj.count : rawList.length
+      if (typeof obj.page === 'number' && obj.page > 0) page = obj.page
+      if (typeof obj.page_size === 'number' && obj.page_size > 0) pageSize = obj.page_size
+      else if (typeof obj.limit === 'number' && obj.limit > 0) pageSize = obj.limit
+    }
+
+    const items = rawList
+      .map((entry, idx) => normalizeAuditLogRecord(entry, idx))
+      .filter((item): item is AuditLogRecord => item !== null)
+
+    return { total, page, pageSize, items }
+  },
+
+  async listAuditLogs(params?: AuditLogListParams): Promise<AuditLogRecord[]> {
+    const page = await auditLogService.listAuditLogsPage(params)
+    return page.items
+  },
+}

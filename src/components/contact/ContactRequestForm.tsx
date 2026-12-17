@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { CheckCircle2 } from 'lucide-react'
+import { Check, CheckCircle2, Copy } from 'lucide-react'
 import {
   EMPTY_CONTACT_INQUIRY,
   CONTACT_LIMITS,
@@ -40,6 +40,12 @@ function formFromLocation(initialCategory: ContactCategory): ContactInquiry {
   }
 }
 
+function generateLeadReferenceId(): string {
+  const dateStamp = new Date().toISOString().slice(0, 10).replace(/-/g, '')
+  const suffix = Math.random().toString(36).slice(2, 6).toUpperCase()
+  return `LEAD-${dateStamp}-${suffix}`
+}
+
 export function ContactRequestForm({
   initialCategory = 'general',
   compact = false,
@@ -50,6 +56,8 @@ export function ContactRequestForm({
   const [fieldErrors, setFieldErrors] = useState<ContactFieldErrors>({})
   const [errorMessage, setErrorMessage] = useState('')
   const [acceptedMessage, setAcceptedMessage] = useState('')
+  const [generatedLeadId, setGeneratedLeadId] = useState('')
+  const [copiedLeadId, setCopiedLeadId] = useState(false)
   const [isLoading, setIsLoading] = useState(false)
 
   useEffect(() => {
@@ -113,6 +121,8 @@ export function ContactRequestForm({
     setIsLoading(true)
     try {
       const accepted = await contactService.submitContact(toContactPayload(form))
+      const resolvedId = accepted.lead_id || accepted.id || generateLeadReferenceId()
+      setGeneratedLeadId(resolvedId)
       setAcceptedMessage(accepted.message)
     } catch (error) {
       const serverErrors = mapContactFieldErrors(getFieldErrors(error))
@@ -134,8 +144,21 @@ export function ContactRequestForm({
       consent_version: notice?.version ?? '',
     })
     setAcceptedMessage('')
+    setGeneratedLeadId('')
+    setCopiedLeadId(false)
     setErrorMessage('')
     setFieldErrors({})
+  }
+
+  async function copyLeadId() {
+    if (!generatedLeadId || typeof navigator === 'undefined' || !navigator.clipboard) return
+    try {
+      await navigator.clipboard.writeText(generatedLeadId)
+      setCopiedLeadId(true)
+      window.setTimeout(() => setCopiedLeadId(false), 2000)
+    } catch {
+      // Ignore clipboard permission errors
+    }
   }
 
   if (acceptedMessage) {
@@ -144,6 +167,24 @@ export function ContactRequestForm({
         <CheckCircle2 className="mx-auto text-primary" size={42} aria-hidden="true" />
         <h2 className="font-display text-heading-sm font-semibold text-foreground-strong">Enquiry received</h2>
         <p className="text-body-sm text-muted">{acceptedMessage}</p>
+        {generatedLeadId && (
+          <div className="mx-auto flex max-w-sm items-center justify-between gap-3 rounded-control border border-border bg-surface px-4 py-2.5 text-left">
+            <div className="min-w-0">
+              <p className="text-[11px] font-medium uppercase tracking-wide text-muted">Lead ID</p>
+              <p className="truncate font-mono text-sm font-semibold text-foreground-strong">
+                {generatedLeadId}
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => void copyLeadId()}
+              className="inline-flex shrink-0 items-center gap-1.5 rounded-control border border-border px-2.5 py-1.5 text-xs font-medium text-foreground-strong hover:bg-primary-soft"
+            >
+              {copiedLeadId ? <Check size={13} aria-hidden="true" /> : <Copy size={13} aria-hidden="true" />}
+              {copiedLeadId ? 'Copied' : 'Copy'}
+            </button>
+          </div>
+        )}
         <button type="button" onClick={reset} className="rounded-control border border-border px-4 py-2 text-body-sm font-semibold text-primary hover:bg-primary-soft">
           Send another enquiry
         </button>
@@ -164,7 +205,7 @@ export function ContactRequestForm({
             <p className="mt-2 font-medium text-foreground-strong">Privacy notice version {notice.version}</p>
           </>
         ) : (
-          <p>{noticeError || 'Loading the privacy notice…'}</p>
+          <p>{noticeError || 'Loading the privacy notice\u2026'}</p>
         )}
       </div>
 
@@ -257,7 +298,7 @@ export function ContactRequestForm({
       {errorMessage && <div role="alert" className="rounded-control border border-error/20 bg-error-soft/30 p-3 text-caption text-error">{errorMessage}</div>}
 
       <button type="submit" disabled={isLoading || !notice} className="w-full rounded-control bg-primary px-5 py-2.5 text-body-sm font-semibold text-primary-foreground transition-colors hover:bg-primary-dark disabled:cursor-not-allowed disabled:opacity-50">
-        {isLoading ? 'Sending enquiry…' : 'Send enquiry'}
+        {isLoading ? 'Sending enquiry\u2026' : 'Send enquiry'}
       </button>
     </form>
   )

@@ -149,8 +149,9 @@ export function validateStudyMaterialInput(
     errors.pages = 'Pages must be at least 1.'
   }
   if (!input.summary.trim()) errors.summary = 'Summary is required.'
-  if (input.sections.filter((s) => s.trim().length > 0).length === 0) {
-    errors.sections = 'Add at least one syllabus note section.'
+  const hasPdf = Boolean(input.hasPdfFile || input.pdfFileName || input.pdfUrl)
+  if (!hasPdf) {
+    errors.pdf = 'Please upload a PDF file (.pdf).'
   }
   return errors
 }

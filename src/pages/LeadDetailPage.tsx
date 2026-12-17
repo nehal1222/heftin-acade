@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react'
-import { Link, useParams } from 'react-router-dom'
+import { Link, useLocation, useParams } from 'react-router-dom'
 import axios from 'axios'
 import { ArrowLeft, MessageSquarePlus, RefreshCw, ShieldAlert } from 'lucide-react'
 import { AppLayout } from '@/layouts/AppLayout'
@@ -22,6 +22,7 @@ import type {
   ContactOutcome,
   ContactStatus,
   ContactUpdate,
+  CreateLeadActivityIn,
   LeadActivityKind,
   LeadActivityOut,
   LeadAssignee,
@@ -87,10 +88,14 @@ function toIsoStringOrNull(localValue: string): string | null {
 }
 
 function formatDateTime(iso: string | null): string {
-  if (!iso) return '—'
+  if (!iso) return '\u2014'
   const date = new Date(iso)
   if (Number.isNaN(date.getTime())) return iso
-  return date.toLocaleString()
+  return `${date.toLocaleString('en-IN', {
+    timeZone: 'Asia/Kolkata',
+    dateStyle: 'medium',
+    timeStyle: 'short',
+  })} IST`
 }
 
 function normalizeDetail(raw: unknown): NormalizedLeadDetail | null {
@@ -131,21 +136,21 @@ function normalizeDetail(raw: unknown): NormalizedLeadDetail | null {
         : typeof r.organization === 'string' && r.organization.trim()
           ? r.organization
           : null,
-    orgType: typeof r.org_type === 'string' && r.org_type ? r.org_type : '—',
-    city: typeof r.city === 'string' && r.city ? r.city : '—',
+    orgType: typeof r.org_type === 'string' && r.org_type ? r.org_type : '\u2014',
+    city: typeof r.city === 'string' && r.city ? r.city : '\u2014',
     expectedStudents:
       typeof r.expected_students === 'number' || typeof r.expected_students === 'string'
         ? String(r.expected_students)
-        : '—',
+        : '\u2014',
     examFamilies: Array.isArray(r.exam_families)
       ? r.exam_families.filter((item): item is string => typeof item === 'string' && Boolean(item))
       : [],
     category: typeof r.category === 'string' ? r.category : 'general',
-    subject: typeof r.subject === 'string' && r.subject ? r.subject : '—',
+    subject: typeof r.subject === 'string' && r.subject ? r.subject : '\u2014',
     message: typeof r.message === 'string' && r.message.trim() ? r.message : null,
     consent: Boolean(r.consent),
     consentVersion:
-      typeof r.consent_version === 'string' && r.consent_version ? r.consent_version : '—',
+      typeof r.consent_version === 'string' && r.consent_version ? r.consent_version : '\u2014',
     utmSource: typeof r.utm_source === 'string' && r.utm_source ? r.utm_source : null,
     utmMedium: typeof r.utm_medium === 'string' && r.utm_medium ? r.utm_medium : null,
     utmCampaign: typeof r.utm_campaign === 'string' && r.utm_campaign ? r.utm_campaign : null,
@@ -163,13 +168,14 @@ function normalizeDetail(raw: unknown): NormalizedLeadDetail | null {
         : null,
     closedAt: typeof r.closed_at === 'string' && r.closed_at ? r.closed_at : null,
     erasedAt: typeof r.erased_at === 'string' && r.erased_at ? r.erased_at : null,
-    createdAt: typeof r.created_at === 'string' ? r.created_at : '—',
-    updatedAt: typeof r.updated_at === 'string' ? r.updated_at : '—',
+    createdAt: typeof r.created_at === 'string' ? r.created_at : '\u2014',
+    updatedAt: typeof r.updated_at === 'string' ? r.updated_at : '\u2014',
   }
 }
 
 export function LeadDetailPage() {
   const { leadId } = useParams<{ leadId: string }>()
+  const location = useLocation()
   const { hasRight } = useAuth()
 
   const canEdit = hasRight(RIGHTS.PLATFORM_LEADS_EDIT)
@@ -181,7 +187,6 @@ export function LeadDetailPage() {
   const [notice, setNotice] = useState<string | null>(null)
   const [versionConflict, setVersionConflict] = useState(false)
 
-  // PATCH form state
   const [status, setStatus] = useState<ContactStatus>('new')
   const [outcome, setOutcome] = useState<ContactOutcome>('none')
   const [internalNotes, setInternalNotes] = useState('')
@@ -190,15 +195,16 @@ export function LeadDetailPage() {
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({})
   const [saving, setSaving] = useState(false)
 
-  // POST /activities form state
   const [activityKind, setActivityKind] = useState<LeadActivityKind>('note')
   const [activityText, setActivityText] = useState('')
   const [activityFollowUpAt, setActivityFollowUpAt] = useState('')
   const [activityErrors, setActivityErrors] = useState<Record<string, string>>({})
   const [submittingActivity, setSubmittingActivity] = useState(false)
-  const [recentActivities, setRecentActivities] = useState<LeadActivityOut[]>([])
+  const [activities, setActivities] = useState<LeadActivityOut[]>([])
+  const [activitiesError, setActivitiesError] = useState<string | null>(null)
+  const [refreshingActivities, setRefreshingActivities] = useState(false)
+  const [assignees, setAssignees] = useState<LeadAssignee[]>([])
 
-  // POST /erase confirmation state
   const [confirmErase, setConfirmErase] = useState(false)
   const [erasing, setErasing] = useState(false)
 
@@ -211,6 +217,20 @@ export function LeadDetailPage() {
     setFollowUpAt(toDatetimeLocalValue(normalized.followUpAt))
   }, [])
 
+  const refreshActivities = useCallback(async () => {
+    if (!leadId) return
+    setRefreshingActivities(true)
+    setActivitiesError(null)
+    try {
+      const items = await contactService.listActivities(leadId)
+      setActivities(items)
+    } catch (err) {
+      setActivitiesError(getErrorMessage(err, 'Failed to load activities.'))
+    } finally {
+      setRefreshingActivities(false)
+    }
+  }, [leadId])
+
   const load = useCallback(async () => {
     if (!leadId) {
       setState('notFound')
@@ -218,15 +238,35 @@ export function LeadDetailPage() {
     }
     setState('loading')
     setError(null)
+    setActivitiesError(null)
     setVersionConflict(false)
     try {
-      const raw = await contactService.getLead(leadId)
-      const normalized = normalizeDetail(raw)
+      const [leadRes, activitiesRes, assigneesRes] = await Promise.allSettled([
+        contactService.getLead(leadId),
+        contactService.listActivities(leadId),
+        canEdit ? contactService.getAssignees() : Promise.resolve<LeadAssignee[]>([]),
+      ])
+
+      if (leadRes.status === 'rejected') {
+        throw leadRes.reason
+      }
+
+      const normalized = normalizeDetail(leadRes.value)
       if (!normalized) {
         setState('notFound')
         return
       }
       syncFormFromLead(normalized)
+
+      if (activitiesRes.status === 'fulfilled') {
+        setActivities(activitiesRes.value)
+      } else {
+        setActivitiesError(getErrorMessage(activitiesRes.reason, 'Failed to load activities.'))
+      }
+      if (assigneesRes.status === 'fulfilled') {
+        setAssignees(assigneesRes.value)
+      }
+
       setState('ready')
     } catch (err) {
       const apiState = getApiState(err)
@@ -235,7 +275,7 @@ export function LeadDetailPage() {
         setError(getErrorMessage(err, 'Failed to load lead details.'))
       }
     }
-  }, [leadId, syncFormFromLead])
+  }, [leadId, canEdit, syncFormFromLead])
 
   useEffect(() => {
     void load()
@@ -246,6 +286,12 @@ export function LeadDetailPage() {
     const allowed = new Set<ContactStatus>([lead.status, ...lead.allowedTransitions])
     return VALID_STATUSES.filter((item) => allowed.has(item))
   }, [lead])
+
+  const assigneeOptions = useMemo<LeadAssignee[]>(() => {
+    if (!lead?.assignedTo) return assignees
+    const exists = assignees.some((item) => item.id === lead.assignedTo?.id)
+    return exists ? assignees : [lead.assignedTo, ...assignees]
+  }, [assignees, lead?.assignedTo])
 
   const isClosingTransition = lead !== null && status === 'closed' && lead.status !== 'closed'
 
@@ -281,6 +327,7 @@ export function LeadDetailPage() {
       if (updated) {
         syncFormFromLead(updated)
       }
+      void refreshActivities()
       setNotice('Lead updated successfully.')
     } catch (err) {
       if (axios.isAxiosError(err) && err.response?.status === 409) {
@@ -309,20 +356,20 @@ export function LeadDetailPage() {
     setVersionConflict(false)
 
     const isoFollowUp = toIsoStringOrNull(activityFollowUpAt)
+    const activityPayload: CreateLeadActivityIn = {
+      kind: activityKind,
+      text: activityText.trim(),
+      expected_version: lead.version,
+      ...(isoFollowUp ? { follow_up_at: isoFollowUp } : {}),
+    }
 
     try {
-      const created = await contactService.createActivity(leadId, {
-        kind: activityKind,
-        text: activityText.trim(),
-        follow_up_at: isoFollowUp,
-        expected_version: lead.version,
-      })
+      const created = await contactService.createActivity(leadId, activityPayload)
 
-      setRecentActivities((prev) => [created, ...prev])
+      setActivities((prev) => [created, ...prev.filter((item) => item.id !== created.id)])
       setActivityText('')
       setActivityFollowUpAt('')
 
-      // A POST activity increments the lead version once on the server.
       setLead((prev) =>
         prev
           ? {
@@ -341,8 +388,10 @@ export function LeadDetailPage() {
       if (axios.isAxiosError(err) && err.response?.status === 409) {
         setVersionConflict(true)
       }
-      setActivityErrors(getFieldErrors(err))
-      setError(getErrorMessage(err, 'Failed to append activity.'))
+      const parsedFields = getFieldErrors(err)
+      setActivityErrors(parsedFields)
+      const firstFieldError = Object.values(parsedFields)[0]
+      setError(firstFieldError || getErrorMessage(err, 'Failed to append activity.'))
     } finally {
       setSubmittingActivity(false)
     }
@@ -371,11 +420,19 @@ export function LeadDetailPage() {
       <div className="mx-auto max-w-4xl space-y-6">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <Link
-            to={ROUTES.LEADS}
+            to={
+              lead?.erasedAt ||
+              (location.state as { fromSection?: string } | null)?.fromSection === 'deleted'
+                ? `${ROUTES.LEADS}?section=deleted`
+                : ROUTES.LEADS
+            }
             className="inline-flex items-center gap-1.5 text-sm font-medium text-primary hover:underline"
           >
             <ArrowLeft size={15} aria-hidden="true" />
-            Back to leads
+            {lead?.erasedAt ||
+            (location.state as { fromSection?: string } | null)?.fromSection === 'deleted'
+              ? 'Back to deleted identities'
+              : 'Back to leads'}
           </Link>
           {state === 'ready' && lead && (
             <Button type="button" variant="outline" size="sm" onClick={() => void load()}>
@@ -421,8 +478,9 @@ export function LeadDetailPage() {
                     {lead.name ?? (lead.erasedAt ? '[Erased]' : 'Unnamed')}
                   </h1>
                   <p className="mt-0.5 text-sm text-muted">
-                    {lead.email ?? '—'} · {lead.phone ?? '—'}
+                    {lead.email ?? '\u2014'} {'\u00b7'} {lead.phone ?? '\u2014'}
                   </p>
+                  <p className="mt-1 font-mono text-xs text-muted">Lead ID: {lead.id}</p>
                 </div>
                 <div className="flex flex-wrap items-center gap-2">
                   <StatusPill
@@ -446,7 +504,7 @@ export function LeadDetailPage() {
                 <div>
                   <dt className="text-xs text-muted">Organization</dt>
                   <dd className="mt-0.5 font-medium text-foreground-strong">
-                    {lead.companyName ?? '—'}
+                    {lead.companyName ?? '\u2014'}
                   </dd>
                 </div>
                 <div>
@@ -510,7 +568,7 @@ export function LeadDetailPage() {
                         lead.utmCampaign && `campaign: ${lead.utmCampaign}`,
                       ]
                         .filter(Boolean)
-                        .join(' · ')}
+                        .join(' \u00b7 ')}
                     </dd>
                   </div>
                 )}
@@ -535,7 +593,7 @@ export function LeadDetailPage() {
                       Update lead status &amp; details
                     </h2>
                     <span className="font-mono text-xs text-muted">
-                      Version {lead.version} · Allowed next:{' '}
+                      Version {lead.version} {'\u00b7'} Allowed next:{' '}
                       {lead.allowedTransitions.length > 0
                         ? lead.allowedTransitions.join(', ')
                         : 'none'}
@@ -581,17 +639,35 @@ export function LeadDetailPage() {
                     </FormField>
 
                     <FormField
-                      label="Assigned user ID (UUID)"
+                      label={assigneeOptions.length > 0 ? 'Assigned to' : 'Assigned user ID (UUID)'}
                       htmlFor="lead-assigned-to"
                       error={fieldErrors.assigned_to}
                     >
-                      <Input
-                        id="lead-assigned-to"
-                        value={assignedToId}
-                        onChange={(e) => setAssignedToId(e.target.value)}
-                        placeholder="Optional assignee UUID"
-                        disabled={saving}
-                      />
+                      {assigneeOptions.length > 0 ? (
+                        <Select
+                          id="lead-assigned-to"
+                          value={assignedToId}
+                          onChange={(e) => setAssignedToId(e.target.value)}
+                          disabled={saving}
+                        >
+                          <option value="">Unassigned</option>
+                          {assigneeOptions.map((person) => (
+                            <option key={person.id} value={person.id}>
+                              {person.email
+                                ? `${person.display_name} (${person.email})`
+                                : person.display_name}
+                            </option>
+                          ))}
+                        </Select>
+                      ) : (
+                        <Input
+                          id="lead-assigned-to"
+                          value={assignedToId}
+                          onChange={(e) => setAssignedToId(e.target.value)}
+                          placeholder="Optional assignee UUID"
+                          disabled={saving}
+                        />
+                      )}
                     </FormField>
 
                     <FormField
@@ -634,91 +710,143 @@ export function LeadDetailPage() {
               </Card>
             )}
 
-            {canEdit && (
+            {(canEdit || activities.length > 0) && (
               <Card className="space-y-4">
-                <form onSubmit={(e) => void handleCreateActivity(e)} className="space-y-4">
-                  <div className="flex items-center gap-2">
-                    <MessageSquarePlus size={16} className="text-primary" aria-hidden="true" />
-                    <h2 className="text-sm font-semibold text-foreground-strong">
-                      Append note or follow-up activity
-                    </h2>
-                  </div>
+                {canEdit && (
+                  <form onSubmit={(e) => void handleCreateActivity(e)} className="space-y-4">
+                    <div className="flex items-center gap-2">
+                      <MessageSquarePlus size={16} className="text-primary" aria-hidden="true" />
+                      <h2 className="text-sm font-semibold text-foreground-strong">
+                        Append note or follow-up activity
+                      </h2>
+                    </div>
 
-                  <div className="grid gap-4 sm:grid-cols-2">
-                    <FormField label="Activity kind" htmlFor="activity-kind" error={activityErrors.kind}>
-                      <Select
-                        id="activity-kind"
-                        value={activityKind}
-                        onChange={(e) => setActivityKind(e.target.value as LeadActivityKind)}
-                        disabled={submittingActivity}
+                    <div className="grid gap-4 sm:grid-cols-2">
+                      <FormField label="Activity kind" htmlFor="activity-kind" error={activityErrors.kind}>
+                        <Select
+                          id="activity-kind"
+                          value={activityKind}
+                          onChange={(e) => setActivityKind(e.target.value as LeadActivityKind)}
+                          disabled={submittingActivity}
+                        >
+                          <option value="note">Note</option>
+                          <option value="follow_up">Follow-up</option>
+                        </Select>
+                      </FormField>
+
+                      <FormField
+                        label="Follow-up at (optional)"
+                        htmlFor="activity-follow-up"
+                        error={activityErrors.follow_up_at}
                       >
-                        <option value="note">Note</option>
-                        <option value="follow_up">Follow-up</option>
-                      </Select>
-                    </FormField>
+                        <Input
+                          id="activity-follow-up"
+                          type="datetime-local"
+                          value={activityFollowUpAt}
+                          onChange={(e) => setActivityFollowUpAt(e.target.value)}
+                          disabled={submittingActivity}
+                        />
+                      </FormField>
+                    </div>
 
-                    <FormField
-                      label="Follow-up at (optional)"
-                      htmlFor="activity-follow-up"
-                      error={activityErrors.follow_up_at}
-                    >
-                      <Input
-                        id="activity-follow-up"
-                        type="datetime-local"
-                        value={activityFollowUpAt}
-                        onChange={(e) => setActivityFollowUpAt(e.target.value)}
+                    <FormField label="Activity details *" htmlFor="activity-text" error={activityErrors.text}>
+                      <textarea
+                        id="activity-text"
+                        rows={3}
+                        value={activityText}
+                        onChange={(e) => {
+                          setActivityText(e.target.value)
+                          if (activityErrors.text) setActivityErrors({})
+                        }}
                         disabled={submittingActivity}
+                        placeholder="Log call outcome, onboarding notes, or next follow-up context..."
+                        className="w-full rounded-md border border-border bg-surface-elevated px-3 py-2 text-sm text-foreground outline-none focus:border-ring focus:ring-2 focus:ring-ring/20"
+                        required
                       />
                     </FormField>
-                  </div>
 
-                  <FormField label="Activity details *" htmlFor="activity-text" error={activityErrors.text}>
-                    <textarea
-                      id="activity-text"
-                      rows={3}
-                      value={activityText}
-                      onChange={(e) => {
-                        setActivityText(e.target.value)
-                        if (activityErrors.text) setActivityErrors({})
-                      }}
-                      disabled={submittingActivity}
-                      placeholder="Log call outcome, onboarding notes, or next follow-up context..."
-                      className="w-full rounded-md border border-border bg-surface-elevated px-3 py-2 text-sm text-foreground outline-none focus:border-ring focus:ring-2 focus:ring-ring/20"
-                      required
-                    />
-                  </FormField>
+                    <div className="flex justify-end">
+                      <Button type="submit" size="sm" loading={submittingActivity}>
+                        Add activity
+                      </Button>
+                    </div>
+                  </form>
+                )}
 
-                  <div className="flex justify-end">
-                    <Button type="submit" size="sm" loading={submittingActivity}>
-                      Add activity
+                <div className={canEdit ? 'space-y-2 border-t border-border pt-4' : 'space-y-2'}>
+                  <div className="flex items-center justify-between gap-2">
+                    <p className="text-xs font-semibold text-foreground-strong">
+                      Activity timeline ({activities.length})
+                    </p>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      disabled={refreshingActivities}
+                      onClick={() => void refreshActivities()}
+                    >
+                      <RefreshCw
+                        size={12}
+                        className={`mr-1 ${refreshingActivities ? 'animate-spin' : ''}`}
+                      />
+                      Refresh
                     </Button>
                   </div>
-                </form>
-
-                {recentActivities.length > 0 && (
-                  <div className="space-y-2 border-t border-border pt-4">
-                    <p className="text-xs font-semibold text-foreground-strong">
-                      Activities added this session
-                    </p>
+                  {activitiesError && <Alert variant="error">{activitiesError}</Alert>}
+                  {activities.length === 0 && !activitiesError ? (
+                    <p className="text-xs text-muted">No activities recorded for this lead yet.</p>
+                  ) : activities.length > 0 ? (
                     <div className="divide-y divide-border rounded-md border border-border bg-surface">
-                      {recentActivities.map((act) => (
-                        <div key={act.id} className="space-y-1 px-3 py-2.5 text-xs">
-                          <div className="flex flex-wrap items-center justify-between gap-2">
-                            <span className="font-semibold capitalize text-foreground-strong">
-                              {act.kind.replace('_', ' ')}
-                            </span>
-                            <span className="text-[11px] text-muted">
-                              {formatDateTime(act.created_at)}
-                            </span>
+                      {activities.map((act) => {
+                        const actorLabel =
+                          act.actor_name ||
+                          act.actor?.display_name ||
+                          act.actor?.name ||
+                          null
+                        const followUpValue =
+                          typeof act.data?.follow_up_at === 'string' && act.data.follow_up_at
+                            ? formatDateTime(act.data.follow_up_at)
+                            : null
+                        const statusChangeLabel =
+                          typeof act.data?.from_status === 'string' &&
+                          typeof act.data?.to_status === 'string'
+                            ? `Status changed: ${act.data.from_status} -> ${act.data.to_status}`
+                            : typeof act.data?.status === 'string'
+                              ? `Status: ${act.data.status}`
+                              : null
+                        const bodyText =
+                          typeof act.data?.text === 'string' && act.data.text
+                            ? act.data.text
+                            : typeof act.data?.note === 'string' && act.data.note
+                              ? act.data.note
+                              : statusChangeLabel
+                        return (
+                          <div key={act.id} className="space-y-1 px-3 py-2.5 text-xs">
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                              <span className="font-semibold capitalize text-foreground-strong">
+                                {act.kind.replace('_', ' ')}
+                                {actorLabel ? (
+                                  <span className="font-normal text-muted"> {'\u00b7'} {actorLabel}</span>
+                                ) : null}
+                              </span>
+                              <span className="text-[11px] text-muted">
+                                {formatDateTime(act.created_at)}
+                              </span>
+                            </div>
+                            {bodyText && (
+                              <p className="whitespace-pre-wrap text-foreground">{bodyText}</p>
+                            )}
+                            {followUpValue && (
+                              <p className="text-[11px] text-muted">
+                                Follow-up scheduled: {followUpValue}
+                              </p>
+                            )}
                           </div>
-                          {typeof act.data?.text === 'string' && (
-                            <p className="whitespace-pre-wrap text-foreground">{act.data.text}</p>
-                          )}
-                        </div>
-                      ))}
+                        )
+                      })}
                     </div>
-                  </div>
-                )}
+                  ) : null}
+                </div>
               </Card>
             )}
 

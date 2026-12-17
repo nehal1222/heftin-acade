@@ -5,6 +5,7 @@ export const ACADEMY_ROUTES = {
   QUOTAS: '/quotas',
   EXAMS: '/exams',
   QUESTION_BANK: '/question-bank',
+  PYQS: '/pyqs',
   MODULE_REQUESTS: '/module-requests',
   ANALYTICS: '/analytics',
   ACTIVITY: '/activity',

@@ -17,6 +17,10 @@ export interface BankQuestion {
   correctIndex: number
   modelAnswer: string
   marks: number
+  isPyq?: boolean
+  pyqYear?: number | null
+  pyqExam?: string | null
+  pyqPaper?: string | null
   updatedAt: string
 }
 
@@ -569,6 +573,10 @@ function normalizeQuestion(q: Partial<BankQuestion>): BankQuestion {
     correctIndex: typeof q.correctIndex === 'number' ? q.correctIndex : 0,
     modelAnswer: q.modelAnswer ?? '',
     marks: typeof q.marks === 'number' ? q.marks : 2,
+    isPyq: Boolean(q.isPyq),
+    pyqYear: typeof q.pyqYear === 'number' ? q.pyqYear : null,
+    pyqExam: typeof q.pyqExam === 'string' && q.pyqExam.trim() ? q.pyqExam.trim() : null,
+    pyqPaper: typeof q.pyqPaper === 'string' && q.pyqPaper.trim() ? q.pyqPaper.trim() : null,
     updatedAt: q.updatedAt ?? 'Today',
   }
 }
@@ -583,6 +591,9 @@ export const academyWorkspaceService = {
     if (!orgId || orgId === 'all') return normalized
     return normalized.filter((q) => q.orgId === orgId)
   },
+  getQuestion(id: string): BankQuestion | null {
+    return academyWorkspaceService.listQuestions().find((q) => q.id === id) ?? null
+  },
   saveQuestion(question: BankQuestion): BankQuestion[] {
     const list = academyWorkspaceService.listQuestions()
     const normalized = normalizeQuestion(question)
@@ -592,6 +603,45 @@ export const academyWorkspaceService = {
       : [normalized, ...list]
     write(KEYS.QUESTIONS, next)
     return next
+  },
+  setAnswerKey(
+    id: string,
+    payload: { correctIndex?: number; modelAnswer?: string },
+  ): BankQuestion | null {
+    const existing = academyWorkspaceService.getQuestion(id)
+    if (!existing) return null
+    const updated = normalizeQuestion({
+      ...existing,
+      correctIndex:
+        payload.correctIndex !== undefined ? payload.correctIndex : existing.correctIndex,
+      modelAnswer:
+        payload.modelAnswer !== undefined ? payload.modelAnswer : existing.modelAnswer,
+      updatedAt: 'Answer key updated today',
+    })
+    academyWorkspaceService.saveQuestion(updated)
+    return updated
+  },
+  markPyq(
+    id: string,
+    payload: {
+      isPyq: boolean
+      pyqYear?: number | null
+      pyqExam?: string | null
+      pyqPaper?: string | null
+    },
+  ): BankQuestion | null {
+    const existing = academyWorkspaceService.getQuestion(id)
+    if (!existing) return null
+    const updated = normalizeQuestion({
+      ...existing,
+      isPyq: payload.isPyq,
+      pyqYear: payload.isPyq ? (payload.pyqYear ?? existing.pyqYear ?? null) : null,
+      pyqExam: payload.isPyq ? (payload.pyqExam ?? existing.pyqExam ?? null) : null,
+      pyqPaper: payload.isPyq ? (payload.pyqPaper ?? existing.pyqPaper ?? null) : null,
+      updatedAt: payload.isPyq ? 'Marked PYQ today' : 'Updated today',
+    })
+    academyWorkspaceService.saveQuestion(updated)
+    return updated
   },
   deleteQuestion(id: string): BankQuestion[] {
     const next = academyWorkspaceService.listQuestions().filter((q) => q.id !== id)

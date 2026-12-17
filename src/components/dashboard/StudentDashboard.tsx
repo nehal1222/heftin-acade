@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react'
 import { Link } from 'react-router-dom'
-import { BookOpen, CalendarCheck2, CheckCircle2, Clock, Flag, Plus } from 'lucide-react'
+import { BookOpen, CalendarCheck2, CheckCircle2, Clock, Download, FileText, Flag, Plus } from 'lucide-react'
 import { Alert } from '@/components/ui/Alert'
 import { AsyncState } from '@/components/ui/AsyncState'
 import { Button } from '@/components/ui/Button'
@@ -25,7 +25,7 @@ import {
   WorkspaceTabs,
 } from '@/components/dashboard/DashboardPrimitives'
 import { MainsExamWorkspace } from '@/components/exams/MainsExamWorkspace'
-import { BatchAccessSection } from '@/components/profile/BatchAccessSection'
+import { PyqExplorer } from '@/components/learning/PyqExplorer'
 import { useAuth } from '@/contexts/useAuth'
 import { ACADEMY_ROUTES } from '@/lib/academy-routes'
 import { computeSubjectAccuracy, scorePrelimsAttempt } from '@/lib/dashboard-view'
@@ -33,6 +33,7 @@ import { getCeilingTier, RIGHTS } from '@/lib/rights'
 import { academyWorkspaceService } from '@/services/academy-workspace.service'
 import { batchAccessService } from '@/services/batch-access.service'
 import { dashboardService } from '@/services/dashboard.service'
+import { formatFileSize, materialService } from '@/services/material.service'
 import type {
   PrelimsAttemptRecord,
   PrelimsAttemptResult,
@@ -40,7 +41,7 @@ import type {
   StudentStudyGoal,
   StudyMaterialItem,
 } from '@/types/dashboard'
-type StudentTab = 'exams' | 'mains' | 'materials' | 'batches' | 'performance'
+type StudentTab = 'exams' | 'mains' | 'materials' | 'batches' | 'performance' | 'pyqs'
 
 function formatClock(totalSeconds: number): string {
   const mins = Math.floor(totalSeconds / 60)
@@ -96,7 +97,8 @@ export function StudentDashboard() {
   const [attempts, setAttempts] = useState<PrelimsAttemptRecord[]>(() =>
     dashboardService.getStudentAttemptHistory(),
   )
-  const materials = useMemo(() => dashboardService.getStudyMaterials(), [])
+  const [materials, setMaterials] = useState<StudyMaterialItem[]>(() => dashboardService.getStudyMaterials())
+  useEffect(() => { materialService.listMaterials().then((list) => setMaterials(list)).catch(() => {}) }, [])
   const [completedMatIds, setCompletedMatIds] = useState<string[]>(() =>
     dashboardService.getCompletedMaterialIds(),
   )
@@ -263,6 +265,7 @@ export function StudentDashboard() {
     ...(!isIndividual
       ? [{ id: 'batches' as const, label: 'My Batches', count: studentBatches.length }]
       : []),
+    ...(canTakePrelims || canViewMaterials ? [{ id: 'pyqs' as const, label: 'PYQ Archive' }] : []),
     { id: 'performance', label: 'Performance', count: attempts.length },
   ]
 
@@ -306,18 +309,7 @@ export function StudentDashboard() {
             )}
           </div>
           <div className="flex items-center gap-2.5">
-            <Button
-              type="button"
-              size="sm"
-              variant="primary"
-              onClick={() => {
-                setOpenAddBatch(true)
-                setTab('batches')
-              }}
-            >
-              <Plus size={14} className="mr-1" />
-              Add Batch
-            </Button>
+
             <button
               type="button"
               onClick={() => {
@@ -351,17 +343,6 @@ export function StudentDashboard() {
               setTab(nextTab)
             }}
           />
-
-          {tab === 'batches' && !isIndividual && (
-            <BatchAccessSection
-              mode="student"
-              surface="dashboard"
-              defaultAddOpen={openAddBatch}
-              onAccessChange={() => setBatchAccessTick((t) => t + 1)}
-            />
-          )}
-
-          {tab === 'mains' && canTakePrelims && <MainsExamWorkspace canManage={false} />}
 
           {tab === 'exams' && (
             <div className="space-y-6">
@@ -490,13 +471,13 @@ export function StudentDashboard() {
           {tab === 'materials' && canViewMaterials && (
             <Card className="space-y-4">
               <SectionHeader
-                title="Study material & personal notes"
-                description="Mark completed modules and keep revision notes per topic."
+                title="Study material PDFs & personal notes"
+                description="Open PDF booklets, download for offline revision, and keep notes per topic."
               />
               <Input
                 value={materialSearch}
                 onChange={(e) => setMaterialSearch(e.target.value)}
-                placeholder="Search notes by title or subject..."
+                placeholder="Search PDFs by title or subject..."
                 aria-label="Filter study material"
                 className="max-w-sm h-9 text-xs"
               />
@@ -505,32 +486,39 @@ export function StudentDashboard() {
                   const isDone = completedMatIds.includes(item.id)
                   const hasNote = Boolean(studentNotes[item.id]?.trim())
                   return (
-                    <div
-                      key={item.id}
-                      className="flex flex-col justify-between rounded-lg border border-border bg-surface p-4"
-                    >
+                    <div key={item.id} className="flex flex-col justify-between rounded-lg border border-border bg-surface p-4">
                       <div>
                         <div className="flex items-center justify-between gap-2">
                           <span className="text-xs font-semibold text-primary">{item.subject}</span>
-                          {isDone && <StatusPill tone="active">Completed</StatusPill>}
+                          <div className="flex items-center gap-1.5">
+                            <span className="inline-flex items-center gap-1 rounded bg-rose-500/10 px-1.5 py-0.5 text-[11px] font-semibold text-rose-700">
+                              <FileText size={11} aria-hidden="true" />
+                              PDF {'\u00b7'} {item.pages}p
+                            </span>
+                            {isDone && <StatusPill tone="active">Completed</StatusPill>}
+                          </div>
                         </div>
-                        <h3 className="mt-1 text-sm font-semibold text-foreground-strong">
-                          {item.title}
-                        </h3>
+                        <h3 className="mt-1.5 text-sm font-semibold text-foreground-strong">{item.title}</h3>
                         <p className="mt-1 text-xs text-muted">{item.summary}</p>
+                        {item.pdfFileName && (
+                          <p className="mt-2 truncate font-mono text-[11px] text-muted">
+                            {item.pdfFileName}
+                            {item.pdfSizeBytes ? ` (${formatFileSize(item.pdfSizeBytes)})` : ''}
+                          </p>
+                        )}
                       </div>
                       <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-border pt-3">
-                        <Button variant="outline" size="sm" onClick={() => openMaterial(item)}>
-                          <BookOpen size={13} className="mr-1.5" />
-                          {hasNote ? 'Read & edit notes' : 'Read & add notes'}
-                        </Button>
-                        <Button
-                          variant="ghost"
-                          size="sm"
-                          onClick={() =>
-                            setCompletedMatIds(dashboardService.toggleMaterialCompleted(item.id))
-                          }
-                        >
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <Button variant="outline" size="sm" onClick={() => openMaterial(item)}>
+                            <BookOpen size={13} className="mr-1.5" />
+                            {hasNote ? 'Read PDF & notes' : 'Open PDF'}
+                          </Button>
+                          <Button variant="ghost" size="sm" onClick={() => materialService.downloadMaterialPdf(item)}>
+                            <Download size={13} className="mr-1" />
+                            Download
+                          </Button>
+                        </div>
+                        <Button variant="ghost" size="sm" onClick={() => setCompletedMatIds(dashboardService.toggleMaterialCompleted(item.id))}>
                           <CheckCircle2 size={14} className="mr-1" />
                           {isDone ? 'Mark unread' : 'Mark done'}
                         </Button>
@@ -828,53 +816,55 @@ export function StudentDashboard() {
         )}
       </Dialog>
 
-      {/* Study Material Reader + Editable Personal Notes Dialog */}
+      {/* Study Material PDF Reader + Editable Personal Notes Dialog */}
       <Dialog
         open={Boolean(activeMaterial)}
         onClose={() => setActiveMaterial(null)}
-        title={activeMaterial?.title ?? 'Study material'}
-        className="max-w-2xl"
+        title={activeMaterial?.title ?? 'Study material PDF'}
+        className="max-w-4xl"
       >
         {activeMaterial && (
           <div className="space-y-4">
-            <p className="text-xs font-medium text-primary">
-              {activeMaterial.subject} · {activeMaterial.pages} pages
-            </p>
-            <p className="text-sm text-muted">{activeMaterial.summary}</p>
-            <div className="space-y-2 border-t border-border pt-3">
-              {activeMaterial.sections.map((section, idx) => (
-                <div
-                  key={section}
-                  className="rounded-md border border-border bg-surface p-3 text-sm text-foreground"
-                >
-                  <span className="font-semibold text-foreground-strong">{idx + 1}. </span>
-                  {section}
-                </div>
-              ))}
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <p className="text-xs font-medium text-primary">
+                {activeMaterial.subject} {'\u00b7'} {activeMaterial.pages} pages
+                {activeMaterial.pdfFileName ? ` \u00b7 ${activeMaterial.pdfFileName}` : ''}
+              </p>
+              <Button type="button" variant="outline" size="sm" onClick={() => materialService.downloadMaterialPdf(activeMaterial)}>
+                <Download size={13} className="mr-1.5" />
+                Download PDF
+              </Button>
             </div>
-
+            <p className="text-sm text-muted">{activeMaterial.summary}</p>
+            <div className="overflow-hidden rounded-lg border border-border bg-surface">
+              <iframe title={activeMaterial.title} src={materialService.resolvePdfUrl(activeMaterial)} className="h-[50vh] w-full bg-white" />
+            </div>
+            {activeMaterial.sections.length > 0 && (
+              <div className="space-y-2 border-t border-border pt-3">
+                <p className="text-xs font-semibold uppercase tracking-wider text-muted">Chapter Outline</p>
+                {activeMaterial.sections.map((section, idx) => (
+                  <div key={section} className="rounded-md border border-border bg-surface p-2.5 text-xs text-foreground">
+                    <span className="font-semibold text-foreground-strong">{idx + 1}. </span>
+                    {section}
+                  </div>
+                ))}
+              </div>
+            )}
             <form onSubmit={handleSaveNote} className="space-y-2 border-t border-border pt-3">
               <FormField label="My revision notes" htmlFor="st-mod-note">
                 <textarea
                   id="st-mod-note"
                   rows={3}
                   value={noteDraft}
-                  onChange={(e) => {
-                    setNoteSaved(false)
-                    setNoteDraft(e.target.value)
-                  }}
+                  onChange={(e) => { setNoteSaved(false); setNoteDraft(e.target.value) }}
                   placeholder="Write personal key takeaways or weak points for this module..."
                   className="w-full rounded-md border border-border bg-surface-elevated px-3 py-2 text-sm text-foreground outline-none focus:border-ring focus:ring-2 focus:ring-ring/20"
                 />
               </FormField>
               {noteSaved && <Alert variant="success">Revision notes saved.</Alert>}
               <div className="flex justify-end gap-2">
-                <Button variant="outline" onClick={() => setActiveMaterial(null)}>
-                  Close
-                </Button>
-                <Button type="submit" size="sm">
-                  Save notes
-                </Button>
+                <Button variant="outline" onClick={() => setActiveMaterial(null)}>Close</Button>
+                <Button type="submit" size="sm">Save notes</Button>
               </div>
             </form>
           </div>

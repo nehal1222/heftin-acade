@@ -84,6 +84,9 @@ const PlatformAdminsPage = lazy(() =>
 const PlatformPage = lazy(() =>
   import('@/pages/PlatformPage').then((m) => ({ default: m.PlatformPage })),
 )
+const PyqsPage = lazy(() =>
+  import('@/pages/PyqsPage').then((m) => ({ default: m.PyqsPage })),
+)
 const QuestionBankPage = lazy(() =>
   import('@/pages/QuestionBankPage').then((m) => ({ default: m.QuestionBankPage })),
 )
@@ -204,6 +207,28 @@ function ExamsAccessRoute({ children }: { children: React.ReactNode }) {
   )
 }
 
+function PyqsAccessRoute({ children }: { children: React.ReactNode }) {
+  const { access, hasRight } = useAuth()
+  const allowed =
+    access.heftin_admin ||
+    hasRight(RIGHTS.TESTS_VIEW) ||
+    hasRight(RIGHTS.MATERIAL_VIEW) ||
+    hasRight(RIGHTS.TESTS_PUBLISH) ||
+    hasRight(RIGHTS.MATERIAL_EDIT)
+  return (
+    <ProtectedRoute
+      allowed={allowed}
+      anyOfRights={[
+        RIGHTS.TESTS_VIEW,
+        RIGHTS.MATERIAL_VIEW,
+        RIGHTS.TESTS_PUBLISH,
+        RIGHTS.MATERIAL_EDIT,
+      ]}
+    >
+      {children}
+    </ProtectedRoute>
+  )
+}
 export function AppRouter() {
   return (
     <Suspense fallback={<RouteFallback />}>
@@ -238,6 +263,15 @@ export function AppRouter() {
             element={
               <StaffOrAdminRoute>
                 <QuestionBankPage />
+
+          <Route
+            path={ACADEMY_ROUTES.PYQS}
+            element={
+              <PyqsAccessRoute>
+                <PyqsPage />
+              </PyqsAccessRoute>
+            }
+          />
               </StaffOrAdminRoute>
             }
           />

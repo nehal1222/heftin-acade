@@ -5,11 +5,13 @@ import { Button } from '@/components/ui/Button'
 import { Dialog } from '@/components/ui/Dialog'
 import { Input } from '@/components/ui/Input'
 import { useAuth } from '@/contexts/useAuth'
+import { getErrorMessage } from '@/lib/axios'
 import {
   academyWorkspaceService,
   type AttendanceRecord,
   type AttendanceStatus,
 } from '@/services/academy-workspace.service'
+import { attendanceService } from '@/services/attendance.service'
 import type { Batch } from '@/services/batch.service'
 import { userService } from '@/services/user.service'
 import type { UserSummary } from '@/types/user'
@@ -65,7 +67,9 @@ export function BatchAttendanceModal({
   const [rows, setRows] = useState<RosterRow[]>([])
   const [history, setHistory] = useState<AttendanceRecord[]>([])
   const [loading, setLoading] = useState(false)
+  const [saving, setSaving] = useState(false)
   const [notice, setNotice] = useState<string | null>(null)
+  const [error, setError] = useState<string | null>(null)
 
   useEffect(() => {
     if (!open || !batch) return
@@ -105,7 +109,7 @@ export function BatchAttendanceModal({
                 },
               ]
         setStudents(rosterSource)
-        const records = academyWorkspaceService.listAttendance({ batchId: batch.id })
+        const records = await attendanceService.listAttendance({ batch_id: batch.id })
         setHistory(records)
       } finally {
         if (active) setLoading(false)
@@ -163,36 +167,39 @@ export function BatchAttendanceModal({
     setRows((prev) => prev.map((row) => ({ ...row, status })))
   }
 
-  function handleSaveAttendance() {
-    if (!batch || rows.length === 0) return
-    const updated = academyWorkspaceService.saveBatchAttendance({
-      orgId: user?.organization?.id || 'heftin-academy-test-org',
-      batchId: batch.id,
-      batchName: batch.name,
-      date,
-      sessionLabel: sessionLabel.trim() || 'Cohort Session',
-      markedBy: user?.full_name || user?.email || 'Instructor',
-      entries: rows,
-    })
-
-    academyWorkspaceService.logActivity({
-      actor: user?.full_name || user?.email || 'Instructor',
-      actorId: user?.id,
-      actorEmail: user?.email,
-      orgId: user?.organization?.id,
-      role: access.heftin_admin
-        ? 'Super Admin'
-        : access.org_admin
-          ? 'Organization Admin'
-          : user?.role?.display_name || 'Faculty',
-      action: `Marked attendance (${summary.present} present, ${summary.late} late, ${summary.absent} absent)`,
-      target: `${batch.name} · ${date}`,
-      category: 'attendance',
-    })
-
-    setHistory(updated.filter((r) => r.batchId === batch.id))
-    setNotice(`Attendance saved for ${rows.length} learners on ${date}.`)
-    onSaved?.()
+  async function handleSaveAttendance() {
+    if (!batch || rows.length === 0 || saving) return
+    setSaving(true)
+    setError(null)
+    setNotice(null)
+    try {
+      const updated = await attendanceService.markAttendance(
+        batch.id,
+        date,
+        {
+          session_label: sessionLabel.trim() || 'Cohort Session',
+          entries: rows.map((row) => ({
+            student_id: row.studentId,
+            student_email: row.studentEmail,
+            student_name: row.studentName,
+            status: row.status,
+            note: row.note.trim() || null,
+          })),
+        },
+        {
+          orgId: user?.organization?.id || 'heftin-academy-test-org',
+          batchName: batch.name,
+          markedBy: user?.full_name || user?.email || 'Instructor',
+        },
+      )
+      setHistory(updated)
+      setNotice(`Attendance saved for ${rows.length} learners on ${date}.`)
+      onSaved?.()
+    } catch (err) {
+      setError(getErrorMessage(err, 'Failed to save attendance.'))
+    } finally {
+      setSaving(false)
+    }
   }
 
   function handleDeleteRecord(recordId: string) {
@@ -254,6 +261,7 @@ export function BatchAttendanceModal({
             {notice}
           </Alert>
         )}
+        {error && <Alert variant="error" onDismiss={() => setError(null)}>{error}</Alert>}
 
         {loading ? (
           <p className="py-8 text-center text-sm text-muted">Loading batch roster...</p>
@@ -359,7 +367,7 @@ export function BatchAttendanceModal({
               <Button type="button" variant="outline" onClick={onClose}>
                 Close
               </Button>
-              <Button type="button" onClick={handleSaveAttendance}>
+              <Button type="button" onClick={() => void handleSaveAttendance()} loading={saving}>
                 Save Attendance
               </Button>
             </div>

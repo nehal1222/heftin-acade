@@ -17,6 +17,8 @@ export interface DashboardLeadItem {
   category: ContactCategory | string
   status: ContactStatus | string
   createdAt: string | null
+  erasedAt?: string | null
+  isErased?: boolean
 }
 
 export interface SuperAdminOverviewData {
@@ -143,6 +145,10 @@ export interface StudyMaterialItem {
   updatedAt: string
   summary: string
   sections: string[]
+  pdfFileName?: string
+  pdfSizeBytes?: number
+  pdfMimeType?: string
+  pdfUrl?: string
 }
 
 export interface StudyMaterialInput {
@@ -151,6 +157,10 @@ export interface StudyMaterialInput {
   pages: number
   summary: string
   sections: string[]
+  pdfFileName?: string
+  pdfSizeBytes?: number
+  pdfUrl?: string
+  hasPdfFile?: boolean
 }
 
 export interface StudentStudyGoal {
