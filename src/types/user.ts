@@ -1,5 +1,7 @@
 export type UserStatus = 'active' | 'inactive' | 'suspended'
 
+export type UserAudience = 'staff' | 'student'
+
 export type RoleBrief = {
   id: string
   name: string
@@ -43,6 +45,7 @@ export type UserUpdate = {
   email: string
   mobile?: string | null
   employee_id?: string | null
+  password?: string | null
 }
 
 export type UserUpdateIn = UserUpdate
@@ -61,8 +64,9 @@ export type RoleAssignIn = {
 
 export type UserListParams = {
   search?: string
-  status?: UserStatus | string
   role_id?: string
+  audience?: UserAudience | string
+  status?: UserStatus | string
   skip?: number
   limit?: number
 }

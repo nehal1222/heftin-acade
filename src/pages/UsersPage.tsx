@@ -71,6 +71,7 @@ function UsersPageContent({ orgId }: Pick<UsersPageProps, 'orgId'>) {
   const [pageError, setPageError] = useState<string | null>(null)
   const [apiState, setApiState] = useState<ApiStateKind>('loading')
   const [searchQuery, setSearchQuery] = useState('')
+  const [audienceFilter, setAudienceFilter] = useState<'all' | 'staff' | 'student'>('all')
   const [statusFilter, setStatusFilter] = useState<'all' | 'active' | 'inactive'>('all')
 
   const [isCreateModalOpen, setIsCreateModalOpen] = useState(false)
@@ -115,7 +116,10 @@ function UsersPageContent({ orgId }: Pick<UsersPageProps, 'orgId'>) {
     setPageError(null)
     try {
       const [loadedUsers, loadedRoles] = await Promise.all([
-        userService.listUsers(undefined, orgId),
+        userService.listUsers(
+          audienceFilter !== 'all' ? { audience: audienceFilter } : undefined,
+          orgId,
+        ),
         roleService.getRoles(orgId),
       ])
       setUsers(loadedUsers)
@@ -128,7 +132,7 @@ function UsersPageContent({ orgId }: Pick<UsersPageProps, 'orgId'>) {
     } finally {
       setIsLoading(false)
     }
-  }, [orgId])
+  }, [audienceFilter, orgId])
 
   useEffect(() => {
     void loadData()
@@ -136,17 +140,35 @@ function UsersPageContent({ orgId }: Pick<UsersPageProps, 'orgId'>) {
 
   const filteredUsers = useMemo(() => {
     const q = searchQuery.trim().toLowerCase()
-    return users.filter((user) => {
+    return users.filter((u) => {
       const matchesStatus =
-        statusFilter === 'all' || user.status.toLowerCase() === statusFilter
+        statusFilter === 'all' || u.status.toLowerCase() === statusFilter
+
+      const rawAudience = (u as UserSummary & { audience?: string }).audience?.toLowerCase()
+      const roleName = (u.role?.name ?? '').toLowerCase()
+      const roleDisplay = (u.role?.display_name ?? '').toLowerCase()
+      const isStudentRow =
+        rawAudience === 'student' ||
+        roleName.includes('student') ||
+        roleDisplay.includes('student')
+
+      const matchesAudience =
+        audienceFilter === 'all' ||
+        (rawAudience
+          ? rawAudience === audienceFilter
+          : audienceFilter === 'student'
+            ? isStudentRow
+            : !isStudentRow)
+
       const matchesQuery =
         !q ||
-        user.display_name.toLowerCase().includes(q) ||
-        user.email.toLowerCase().includes(q) ||
-        (user.employee_id && user.employee_id.toLowerCase().includes(q))
-      return matchesStatus && matchesQuery
+        u.display_name.toLowerCase().includes(q) ||
+        u.email.toLowerCase().includes(q) ||
+        (u.employee_id && u.employee_id.toLowerCase().includes(q))
+
+      return matchesStatus && matchesAudience && matchesQuery
     })
-  }, [users, searchQuery, statusFilter])
+  }, [users, searchQuery, audienceFilter, statusFilter])
 
   const selectableRoles = useMemo(
     () => roles.filter((role) => canAssignOrgAdmin || role.name !== 'org_admin'),
@@ -497,21 +519,36 @@ function UsersPageContent({ orgId }: Pick<UsersPageProps, 'orgId'>) {
             />
           </div>
 
-          <div className="flex items-center gap-1.5 rounded-lg border border-border bg-card p-1">
-            {(['all', 'active', 'inactive'] as const).map((tab) => (
-              <button
-                key={tab}
-                type="button"
-                onClick={() => setStatusFilter(tab)}
-                className={`rounded px-3 py-1 text-xs font-semibold capitalize transition-colors ${
-                  statusFilter === tab
-                    ? 'bg-primary text-primary-foreground shadow-sm'
-                    : 'text-muted hover:text-foreground'
-                }`}
-              >
-                {tab}
-              </button>
-            ))}
+          <div className="flex flex-wrap items-center gap-2">
+            <Select
+              aria-label="Filter by audience"
+              value={audienceFilter}
+              onChange={(e) =>
+                setAudienceFilter(e.target.value as 'all' | 'staff' | 'student')
+              }
+              className="h-8 text-xs font-medium"
+            >
+              <option value="all">All audiences</option>
+              <option value="staff">Staff</option>
+              <option value="student">Student</option>
+            </Select>
+
+            <div className="flex items-center gap-1.5 rounded-lg border border-border bg-card p-1">
+              {(['all', 'active', 'inactive'] as const).map((tab) => (
+                <button
+                  key={tab}
+                  type="button"
+                  onClick={() => setStatusFilter(tab)}
+                  className={`rounded px-3 py-1 text-xs font-semibold capitalize transition-colors ${
+                    statusFilter === tab
+                      ? 'bg-primary text-primary-foreground shadow-sm'
+                      : 'text-muted hover:text-foreground'
+                  }`}
+                >
+                  {tab}
+                </button>
+              ))}
+            </div>
           </div>
         </div>}
 
@@ -526,8 +563,8 @@ function UsersPageContent({ orgId }: Pick<UsersPageProps, 'orgId'>) {
                 No users found
               </p>
               <p className="mt-1 text-xs text-muted">
-                {searchQuery || statusFilter !== 'all'
-                  ? 'Try adjusting your search query or status filter.'
+                {searchQuery || statusFilter !== 'all' || audienceFilter !== 'all'
+                  ? 'Try adjusting your search query, audience, or status filter.'
                   : 'Start by provisioning your first organization member.'}
               </p>
             </div>
