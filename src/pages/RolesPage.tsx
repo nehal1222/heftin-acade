@@ -321,7 +321,7 @@ function RolesPageContent({ orgId, embedded = false, hideAccessLevelSlider = fal
             <p className="text-xs text-muted">
               {isSuperAdmin
                 ? 'Full Super Admin control across all roles, modules, scopes, and feature locks for other roles.'
-                : "Create and manage organization roles using modules and access levels from your organization's ceiling."}
+                : 'Create and manage organization roles using modules and access levels available to your organization.'}
             </p>
           </div>
 
@@ -367,13 +367,13 @@ function RolesPageContent({ orgId, embedded = false, hideAccessLevelSlider = fal
         )}
 
         {isCeilingEmpty && ceilingTier === 'full' && (
-          <Alert variant="warning" title="No Organization Ceiling Granted">
+          <Alert variant="warning" title="No Organization Modules Enabled">
             <div className="flex items-start gap-2">
               <AlertTriangle size={16} className="mt-0.5 shrink-0" />
 
               <span>
                 This organization does not currently have any active modules
-                in its ceiling. Custom roles cannot be created until modules
+                enabled. Custom roles cannot be created until modules
                 are granted by the platform administrator.
               </span>
             </div>

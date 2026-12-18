@@ -143,13 +143,13 @@ export function OrganizationAccessPage() {
           : prev,
       )
       setNotice(
-        `Applied bundle "${bundle.name}" (${bundleMode}) to ceiling v${updated.revision}.`,
+        `Applied bundle "${bundle.name}" (${bundleMode}) to organization modules (v${updated.revision}).`,
       )
     } catch (err) {
       if (isRevisionConflictError(err)) {
         setHasConflict(true)
         setActionError(
-          'Another admin updated this ceiling (409 revision_conflict). Reload latest revision before applying a bundle.',
+          'Another admin updated these modules (409 revision_conflict). Reload latest version before applying a bundle.',
         )
       } else {
         setActionError(getErrorMessage(err, 'Failed to apply module bundle.'))
@@ -177,9 +177,9 @@ export function OrganizationAccessPage() {
         .listAllBundles({ is_active: true })
         .catch(() => activeBundles)
       setActiveBundles(refreshedBundles)
-      setNotice(`Saved organization ceiling as bundle "${created.name}".`)
+      setNotice(`Saved organization modules as bundle "${created.name}".`)
     } catch (err) {
-      setActionError(getErrorMessage(err, 'Failed to create bundle from organization ceiling.'))
+      setActionError(getErrorMessage(err, 'Failed to create bundle from organization modules.'))
     } finally {
       setSavingAsBundle(false)
     }
@@ -208,15 +208,15 @@ export function OrganizationAccessPage() {
             }
           : prev,
       )
-      setNotice(`Module ceiling updated to revision v${updated.revision}.`)
+      setNotice(`Enabled modules updated to version v${updated.revision}.`)
     } catch (err) {
       if (isRevisionConflictError(err)) {
         setHasConflict(true)
         setActionError(
-          'Another admin updated this ceiling (409 revision_conflict). Reload latest revision before saving.',
+          'Another admin updated these modules (409 revision_conflict). Reload latest version before saving.',
         )
       } else {
-        setActionError(getErrorMessage(err, 'Failed to save module ceiling.'))
+        setActionError(getErrorMessage(err, 'Failed to save organization modules.'))
       }
     } finally {
       setSavingCeiling(false)
@@ -276,11 +276,11 @@ export function OrganizationAccessPage() {
           subtitle={
             org
               ? `Platform Twin Management · Account ${org.account_id} · Slug "${org.slug}" · Type: ${org.org_type}`
-              : `Manage module ceiling, users, and roles for ${displayName}.`
+              : `Manage enabled modules, users, and roles for ${displayName}.`
           }
           meta={[
-            { label: 'Ceiling Rev', value: `v${ceiling?.revision ?? org?.ceiling_revision ?? 1}` },
-            { label: 'Modules Granted', value: selectedCodes.length },
+            { label: 'Module Version', value: `v${ceiling?.revision ?? org?.ceiling_revision ?? 1}` },
+            { label: 'Modules Enabled', value: selectedCodes.length },
             { label: 'Org Type', value: org?.org_type ?? '—' },
           ]}
           actions={
@@ -327,7 +327,7 @@ export function OrganizationAccessPage() {
         <div className="flex flex-wrap items-center gap-1 rounded-control border border-border bg-surface p-1">
           {(
             [
-              { id: 'overview', label: 'Overview & Ceiling' },
+              { id: 'overview', label: 'Overview & Modules' },
               { id: 'users', label: 'Users' },
               { id: 'roles', label: 'Roles & Rights' },
             ] as const
@@ -361,7 +361,7 @@ export function OrganizationAccessPage() {
               <Card>
                 <AsyncState
                   state="error"
-                  title="Could not load organization ceiling"
+                  title="Could not load organization modules"
                   description={loadError}
                   onRetry={() => void loadOrganizationTwin()}
                 />
@@ -377,7 +377,7 @@ export function OrganizationAccessPage() {
                           Apply Module Bundle
                         </h2>
                         <p className="text-xs text-muted">
-                          Apply an active bundle directly to this organization&apos;s ceiling in Replace or Merge mode.
+                          Apply an active bundle directly to this organization&apos;s enabled modules in Replace or Merge mode.
                         </p>
                       </div>
                     </div>
@@ -437,7 +437,7 @@ export function OrganizationAccessPage() {
                       <Shield size={16} className="text-primary" />
                       <div>
                         <h2 className="text-base font-semibold text-foreground-strong">
-                          Organization Module Ceiling (v{ceiling?.revision ?? 1})
+                          Module Access (v{ceiling?.revision ?? 1})
                         </h2>
                         <p className="text-xs text-muted">
                           Controls which subjects and capabilities this organization can assign to roles and custom modules.
@@ -464,7 +464,7 @@ export function OrganizationAccessPage() {
                         onClick={() => void handleSaveCeiling()}
                         disabled={!ceilingDirty || savingCeiling || hasConflict}
                       >
-                        {savingCeiling ? <Spinner size="sm" /> : 'Save Ceiling'}
+                        {savingCeiling ? <Spinner size="sm" /> : 'Save Modules'}
                       </Button>
                     </div>
                   </div>
@@ -565,8 +565,8 @@ export function OrganizationAccessPage() {
       <Dialog
         open={saveAsBundleOpen}
         onClose={() => !savingAsBundle && setSaveAsBundleOpen(false)}
-        title="Save ceiling as module bundle"
-        description={`Creates a reusable module bundle from ${displayName}'s current ceiling.`}
+        title="Save modules as bundle"
+        description={`Creates a reusable module bundle from ${displayName}'s current enabled modules.`}
         className="max-w-md"
       >
         <form onSubmit={(e) => void handleSaveCeilingAsBundle(e)} className="space-y-4">

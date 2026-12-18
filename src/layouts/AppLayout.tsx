@@ -30,7 +30,7 @@ const PAGE_TITLES: Record<string, string> = {
   [ACADEMY_ROUTES.QUESTION_BANK]: 'Question Bank',
   [ACADEMY_ROUTES.PYQS]: 'PYQ Archive',
   [ACADEMY_ROUTES.MODULE_REQUESTS]: 'Module Requests',
-  [ACADEMY_ROUTES.ACTIVITY]: 'Activity Log',
+  [ACADEMY_ROUTES.ACTIVITY]: 'Audit & Activity Log',
   [ACADEMY_ROUTES.ANALYTICS]: 'Analytics & Reports',
   [ACADEMY_ROUTES.SETTINGS]: 'Settings',
   [ACADEMY_ROUTES.ADD_ACADEMY]: 'Add Academy',

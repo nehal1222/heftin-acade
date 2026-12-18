@@ -31,7 +31,11 @@ import { getBlockedView } from '../src/lib/route-access.ts'
 import { shouldResync } from '../src/lib/session-resync.ts'
 import { getSidebarGroups, getVisibleNavItems } from '../src/navigation/navigation-items.ts'
 import { getAttendanceRateTone } from '../src/services/attendance.service.ts'
-import { isSuperAdminAuditEntry } from '../src/services/audit-log.service.ts'
+import {
+  buildAuditQueryParams,
+  isSuperAdminAuditEntry,
+  normalizeAuditLogRecord,
+} from '../src/services/audit-log.service.ts'
 import { RevisionConflictError } from '../src/services/org-normalizers.ts'
 import { normalizeBundle, moduleBundleService } from '../src/services/module-bundle.service.ts'
 import { normalizeModuleRequest, moduleRequestService } from '../src/services/module-request.service.ts'
@@ -542,6 +546,27 @@ async function runAsyncTests() {
   assert.equal(isSuperAdminAuditEntry({ role: 'Super Admin', actor: 'Alice' }), true)
   assert.equal(isSuperAdminAuditEntry({ role: 'super_admin', actor: 'Bob' }), true)
   assert.equal(isSuperAdminAuditEntry({ role: 'Org Admin', actor: 'Priya' }), false)
+
+  const parsedAudit = normalizeAuditLogRecord({
+    id: 'aud-1',
+    action: 'role.updated',
+    entity_type: 'role',
+    entity_id: 'role-42',
+    actor: { id: 'usr-1', display_name: 'Priya Sharma' },
+    account_id: 'org-1',
+    before: { display_name: 'Evaluator' },
+    after: { display_name: 'Mains Evaluator' },
+    created_at: '2026-12-18T08:00:00Z',
+  })
+  assert.ok(parsedAudit)
+  assert.equal(parsedAudit.target, 'role: role-42')
+  assert.equal(parsedAudit.source, 'audit')
+  assert.deepEqual(parsedAudit.after, { display_name: 'Mains Evaluator' })
+
+  assert.deepEqual(
+    buildAuditQueryParams({ page: 2, page_size: 25, org_id: 'org-1', actor_id: 'usr-1' }),
+    { skip: 25, limit: 25, org_id: 'org-1', actor_id: 'usr-1' },
+  )
 
   // 17. Merged Rights Catalog nav item & actor access resolution
   const bundleNavGroups = getSidebarGroups([RIGHTS.PLATFORM_CATALOG_VIEW], superAdminAccess)

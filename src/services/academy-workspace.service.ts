@@ -318,7 +318,7 @@ const DEFAULT_ACTIVITY: ActivityEntry[] = [
     actorEmail: 'superadmin@heftin.edu',
     orgId: 'heftin-academy-test-org',
     role: 'Super Admin',
-    action: 'Updated module ceiling (v3)',
+    action: 'Updated enabled modules (v3)',
     target: 'Heftin Academy Test Organization',
     category: 'organization',
     timestamp: 'Today, 11:20 AM',

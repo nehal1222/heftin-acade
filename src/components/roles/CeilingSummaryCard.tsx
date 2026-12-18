@@ -34,23 +34,23 @@ export function CeilingSummaryCard({
           {isCeilingActive ? (
             <>
               <Shield size={12} />
-              Ceiling Active
+              Modules Active
             </>
           ) : (
             <>
               <ShieldAlert size={12} />
-              Ceiling Pending
+              Modules Pending
             </>
           )}
         </span>
 
         <h2 className="text-base font-semibold text-foreground-strong">
-          Organization Modules Ceiling
+          Enabled Organization Modules
         </h2>
 
         <p className="text-xs text-muted">
-          Org Admins can assign only modules and levels permitted by the
-          organization's ceiling.
+          Org Admins can assign only modules and access levels enabled for this
+          organization.
         </p>
       </div>
 

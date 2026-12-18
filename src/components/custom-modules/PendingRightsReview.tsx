@@ -256,8 +256,8 @@ export function PendingRightsReview({
                       </p>
 
                       <p className="mt-1">
-                        These rights are inactive, platform-only, or outside
-                        your rights ceiling. They cannot be selected. If you
+                        These rights are inactive, platform-only, or not enabled
+                        for your organization. They cannot be selected. If you
                         submit this review, they will not be added, but they
                         will still be marked as reviewed.
                       </p>
@@ -335,7 +335,7 @@ export function PendingRightsReview({
 
                           {!canSelect && (
                             <p className="mt-1 text-xs font-medium text-amber-700">
-                              Outside your rights ceiling or unavailable
+                              Not enabled for your organization or unavailable
                             </p>
                           )}
                         </div>

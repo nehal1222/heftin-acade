@@ -675,7 +675,7 @@ export function CatalogPage({ initialTab }: { initialTab?: CatalogTab }) {
           subtitle={
             canEditCatalog
               ? 'Everything people can be allowed to do in Heftin Academy. Grant modules, bundles, and rights to each academy on the Academy Access page.'
-              : 'Read-only catalog of rights, modules, and access levels available within your organization ceiling.'
+              : 'Read-only catalog of rights, modules, and access levels available within your organization.'
           }
           meta={[
             { label: 'Rights', value: catalogRights.length },

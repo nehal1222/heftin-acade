@@ -150,7 +150,7 @@ export function ExtraAdminForm({
       uniqueModules.length !== selectedModules.length
     ) {
       setFormError(
-        'Please select at least one valid staff access level from the organization ceiling.',
+        'Please select at least one valid staff access level available to your organization.',
       )
       return
     }

@@ -365,7 +365,7 @@ export function SuperAdminDashboard() {
                       {openRequestCount === null ? '—' : `${openRequestCount} open`}
                     </p>
                     <p className="text-xs text-muted">
-                      Review ceiling expansion requests from academies.
+                      Review module access requests from academies.
                     </p>
                   </div>
                   <Link
@@ -475,7 +475,7 @@ export function SuperAdminDashboard() {
                   <TableRow>
                     <TableHead>Organization</TableHead>
                     <TableHead>Type</TableHead>
-                    <TableHead>Ceiling</TableHead>
+                    <TableHead>Version</TableHead>
                     <TableHead>Status</TableHead>
                     {canManageOrgAccess && <TableHead className="text-right">Actions</TableHead>}
                   </TableRow>

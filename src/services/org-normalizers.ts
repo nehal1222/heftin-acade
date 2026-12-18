@@ -7,7 +7,7 @@ export class RevisionConflictError extends Error {
   readonly status = 409
 
   constructor(
-    message = 'The module ceiling was modified by another admin. Reload the latest revision before saving.',
+    message = 'Module access was modified by another admin. Reload the latest version before saving.',
   ) {
     super(message)
     this.name = 'RevisionConflictError'

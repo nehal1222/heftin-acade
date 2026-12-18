@@ -180,7 +180,7 @@ export function AddAcademyPage() {
         <WorkspaceHeader
           initials="AA"
           title="Add Academy"
-          subtitle="Provision a new client academy, its initial Organization Admin, and its starting module ceiling."
+          subtitle="Provision a new client academy, its initial Organization Admin, and its starting enabled modules."
         />
 
         {error && <Alert variant="error">{error}</Alert>}
@@ -307,7 +307,7 @@ export function AddAcademyPage() {
 
           <Card className="space-y-4">
             <SectionHeader
-              title="Initial module ceiling"
+              title="Initial enabled modules"
               description={`Select which modules this academy can assign to roles (${selectedModules.length} selected).`}
             />
             <div className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
@@ -352,7 +352,7 @@ export function AddAcademyPage() {
           if (!submitting) setReviewOpen(false)
         }}
         title="Review academy details before provisioning"
-        description="Recheck the academy, primary administrator, and initial module ceiling below."
+        description="Recheck the academy, primary administrator, and initial enabled modules below."
         className="max-w-2xl"
       >
         <div className="space-y-5">
@@ -414,7 +414,7 @@ export function AddAcademyPage() {
 
           <div className="rounded-lg border border-border bg-surface p-4">
             <p className="text-xs font-semibold uppercase tracking-wide text-primary">
-              Initial Module Ceiling ({selectedModules.length})
+              Initial Enabled Modules ({selectedModules.length})
             </p>
             <div className="mt-2.5 flex flex-wrap gap-2">
               {selectedModules.length === 0 ? (

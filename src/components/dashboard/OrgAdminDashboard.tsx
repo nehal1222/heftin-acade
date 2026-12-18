@@ -489,7 +489,7 @@ export function OrgAdminDashboard() {
       <WorkspaceHeader
         initials={orgInitials || 'OA'}
         title={orgName}
-        subtitle="Manage members, roles, cohorts, and custom modules within your granted ceiling."
+        subtitle="Manage members, roles, cohorts, and custom modules available to your organization."
         meta={[
           { label: 'Active members', value: canViewUsers ? `${activeUsers} / ${users.length}` : '—' },
           { label: 'Roles', value: canViewRoles ? roles.length : '—' },

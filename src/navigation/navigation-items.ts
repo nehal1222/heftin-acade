@@ -131,8 +131,13 @@ export function getSidebarGroups(
       ...(hasAny([RIGHTS.PLATFORM_CATALOG_VIEW, RIGHTS.PLATFORM_CEILINGS_EDIT])
         ? [{ label: 'Rights Catalog', to: ROUTES.CATALOG, icon: BookOpen }]
         : []),
-      ...(hasAny([RIGHTS.PLATFORM_ORGS_VIEW, RIGHTS.AUDIT_LOGS_VIEW])
-        ? [{ label: 'Activity Log', to: ACADEMY_ROUTES.ACTIVITY, icon: Activity }]
+      ...(hasAny([
+        RIGHTS.PLATFORM_ORGS_VIEW,
+        RIGHTS.AUDIT_LOGS_VIEW,
+        'audit.view',
+        'platform.audit.view',
+      ])
+        ? [{ label: 'Audit & Activity Log', to: ACADEMY_ROUTES.ACTIVITY, icon: Activity }]
         : []),
       ...(has(RIGHTS.PLATFORM_ORGS_VIEW)
         ? [
@@ -213,8 +218,8 @@ export function getSidebarGroups(
       {
         label: 'System',
         items: [
-          ...(has(RIGHTS.AUDIT_LOGS_VIEW)
-            ? [{ label: 'Activity Log', to: ACADEMY_ROUTES.ACTIVITY, icon: Activity }]
+          ...(hasAny([RIGHTS.AUDIT_LOGS_VIEW, 'audit.view'])
+            ? [{ label: 'Audit & Activity Log', to: ACADEMY_ROUTES.ACTIVITY, icon: Activity }]
             : []),
           { label: 'My profile', to: ACADEMY_ROUTES.SETTINGS, icon: UserCircle },
         ],

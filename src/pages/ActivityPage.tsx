@@ -19,8 +19,12 @@ import { StatusPill, WorkspaceHeader } from '@/components/dashboard/DashboardPri
 import { useAuth } from '@/contexts/useAuth'
 import { getApiState, type ApiStateKind } from '@/lib/api-state'
 import { getErrorMessage } from '@/lib/axios'
-import { auditLogService, isSuperAdminAuditEntry } from '@/services/audit-log.service'
-import type { AuditLogCategory, AuditLogRecord } from '@/types/audit-log'
+import {
+  auditLogService,
+  isAuditGovernanceEntry,
+  isSuperAdminAuditEntry,
+} from '@/services/audit-log.service'
+import type { AuditLogCategory, AuditLogRecord, AuditLogSource } from '@/types/audit-log'
 
 const PAGE_SIZE = 25
 
@@ -33,8 +37,10 @@ export function ActivityPage() {
   const [loadError, setLoadError] = useState<string | null>(null)
 
   const [search, setSearch] = useState('')
+  const [sourceFilter, setSourceFilter] = useState<'all' | AuditLogSource>('all')
   const [category, setCategory] = useState<'all' | AuditLogCategory>('all')
   const [actorFilter, setActorFilter] = useState<string>('all')
+  const [expandedAuditId, setExpandedAuditId] = useState<string | null>(null)
   const [knownActors, setKnownActors] = useState<Record<string, { label: string; actorId?: string }>>({})
 
   const orgId = access.heftin_admin ? undefined : user?.organization?.id
@@ -69,7 +75,7 @@ export function ActivityPage() {
       .listAuditLogsPage({
         page: 1,
         page_size: 100,
-        organization_id: orgId,
+        org_id: orgId,
       })
       .then((res) => {
         if (active) mergeActors(res.items)
@@ -91,8 +97,9 @@ export function ActivityPage() {
       const res = await auditLogService.listAuditLogsPage({
         page,
         page_size: PAGE_SIZE,
-        organization_id: orgId,
+        org_id: orgId,
         actor_id: selectedActorId,
+        source: sourceFilter,
         category: category !== 'all' ? category : undefined,
         search: search.trim() || undefined,
       })
@@ -114,7 +121,7 @@ export function ActivityPage() {
         setLoadError(getErrorMessage(err, 'Failed to load audit logs.'))
       }
     }
-  }, [page, orgId, selectedActorId, category, search, mergeActors, access.heftin_admin])
+  }, [page, orgId, selectedActorId, sourceFilter, category, search, mergeActors, access.heftin_admin])
 
   useEffect(() => {
     void loadAuditLogs()
@@ -143,6 +150,8 @@ export function ActivityPage() {
     const q = search.trim().toLowerCase()
     return entries.filter((e) => {
       if (!access.heftin_admin && isSuperAdminAuditEntry(e)) return false
+      if (sourceFilter === 'audit' && !isAuditGovernanceEntry(e)) return false
+      if (sourceFilter === 'activity' && isAuditGovernanceEntry(e)) return false
       if (category !== 'all' && e.category !== category) return false
       if (actorFilter !== 'all') {
         const actorKey = e.actorEmail?.toLowerCase() || e.actor.toLowerCase()
@@ -153,12 +162,20 @@ export function ActivityPage() {
         e.actor.toLowerCase().includes(q) ||
         (e.actorEmail && e.actorEmail.toLowerCase().includes(q)) ||
         e.action.toLowerCase().includes(q) ||
-        e.target.toLowerCase().includes(q)
+        e.target.toLowerCase().includes(q) ||
+        (e.entityType && e.entityType.toLowerCase().includes(q)) ||
+        (e.entityId && e.entityId.toLowerCase().includes(q))
       )
     })
-  }, [entries, search, category, actorFilter])
+  }, [entries, access.heftin_admin, sourceFilter, search, category, actorFilter])
 
-  const hasFilters = Boolean(search.trim()) || category !== 'all' || actorFilter !== 'all'
+  const auditCount = useMemo(
+    () => entries.filter((entry) => isAuditGovernanceEntry(entry)).length,
+    [entries],
+  )
+
+  const hasFilters =
+    Boolean(search.trim()) || sourceFilter !== 'all' || category !== 'all' || actorFilter !== 'all'
   const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE))
   const initials =
     (user?.full_name || user?.email || 'AL')
@@ -172,12 +189,16 @@ export function ActivityPage() {
       <div className="mx-auto max-w-6xl space-y-8 py-2">
         <WorkspaceHeader
           initials={initials}
-          title="Activity & Audit Log"
+          title="Audit & Activity Log"
           subtitle={
             access.heftin_admin
-              ? 'Chronological trace of platform, academy, role, module, and exam activity.'
-              : 'Chronological trace of role, batch, attendance, and exam updates in your academy.'
+              ? 'Chronological trace of platform audit logs, academy governance changes, roles, modules, and exam activity.'
+              : 'Chronological trace of academy audit logs, role updates, batches, attendance, and exam updates.'
           }
+          meta={[
+            { label: 'Loaded Entries', value: entries.length },
+            { label: 'Audit Logs', value: auditCount },
+          ]}
           actions={
             hasFilters ? (
               <div className="flex flex-wrap items-center gap-2">
@@ -187,6 +208,7 @@ export function ActivityPage() {
                   size="sm"
                   onClick={() => {
                     setSearch('')
+                    setSourceFilter('all')
                     setCategory('all')
                     setActorFilter('all')
                     setPage(1)
@@ -203,6 +225,34 @@ export function ActivityPage() {
         {loadError && <Alert variant="error" onDismiss={() => setLoadError(null)}>{loadError}</Alert>}
 
         <Card className="space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-1 rounded-control border border-border bg-surface p-1">
+              {(
+                [
+                  { id: 'all', label: 'All Logs' },
+                  { id: 'audit', label: 'Audit Logs' },
+                  { id: 'activity', label: 'Workspace Activity' },
+                ] as const
+              ).map((tab) => (
+                <button
+                  key={tab.id}
+                  type="button"
+                  onClick={() => {
+                    setSourceFilter(tab.id)
+                    setPage(1)
+                  }}
+                  className={`rounded px-3 py-1 text-xs font-semibold transition-colors ${
+                    sourceFilter === tab.id
+                      ? 'bg-primary text-primary-foreground shadow-sm'
+                      : 'text-muted hover:text-foreground'
+                  }`}
+                >
+                  {tab.label}
+                </button>
+              ))}
+            </div>
+          </div>
+
           <div className="flex flex-wrap items-center gap-3">
             <div className="relative w-full sm:max-w-xs">
               <Search size={14} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-muted" />
@@ -276,21 +326,58 @@ export function ActivityPage() {
                   </TableRow>
                 </TableHeader>
                 <TableBody>
-                  {filtered.map((item) => (
-                    <TableRow key={item.id}>
-                      <TableCell>
-                        <p className="font-medium text-foreground-strong">{item.actor}</p>
-                        <p className="text-xs text-muted">
-                          {item.role}
-                          {item.actorEmail ? ` \u00b7 ${item.actorEmail}` : ''}
-                        </p>
-                      </TableCell>
-                      <TableCell className="text-sm">{item.action}</TableCell>
-                      <TableCell className="text-xs text-muted">{item.target}</TableCell>
-                      <TableCell><StatusPill tone="neutral">{item.category}</StatusPill></TableCell>
-                      <TableCell className="text-xs text-muted">{item.timestamp}</TableCell>
-                    </TableRow>
-                  ))}
+                  {filtered.map((item) => {
+                    const isAudit = isAuditGovernanceEntry(item)
+                    const hasDiff = Boolean(item.before || item.after)
+                    const isExpanded = expandedAuditId === item.id
+                    return (
+                      <TableRow key={item.id}>
+                        <TableCell>
+                          <p className="font-medium text-foreground-strong">{item.actor}</p>
+                          <p className="text-xs text-muted">
+                            {item.role}
+                            {item.actorEmail ? ` \u00b7 ${item.actorEmail}` : ''}
+                          </p>
+                        </TableCell>
+                        <TableCell className="text-sm">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <span>{item.action}</span>
+                            {isAudit && (
+                              <span className="rounded-full border border-primary/25 bg-primary-soft/30 px-2 py-0.5 text-[10px] font-semibold text-primary-dark">
+                                Audit Log
+                              </span>
+                            )}
+                          </div>
+                          {hasDiff && (
+                            <div className="mt-1">
+                              <button
+                                type="button"
+                                onClick={() => setExpandedAuditId(isExpanded ? null : item.id)}
+                                className="text-[11px] font-semibold text-primary hover:underline"
+                              >
+                                {isExpanded ? 'Hide audit changes' : 'View audit changes'}
+                              </button>
+                              {isExpanded && (
+                                <pre className="mt-1.5 max-w-md overflow-x-auto rounded border border-border bg-surface p-2 font-mono text-[10px] text-foreground">
+                                  {JSON.stringify(
+                                    {
+                                      ...(item.before ? { before: item.before } : {}),
+                                      ...(item.after ? { after: item.after } : {}),
+                                    },
+                                    null,
+                                    2,
+                                  )}
+                                </pre>
+                              )}
+                            </div>
+                          )}
+                        </TableCell>
+                        <TableCell className="text-xs text-muted">{item.target}</TableCell>
+                        <TableCell><StatusPill tone="neutral">{item.category}</StatusPill></TableCell>
+                        <TableCell className="text-xs text-muted">{item.timestamp}</TableCell>
+                      </TableRow>
+                    )
+                  })}
                 </TableBody>
               </Table>
 

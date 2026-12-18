@@ -517,7 +517,7 @@ export function PlatformPage() {
               Platform Administration
             </h1>
             <p className="mt-1 text-sm text-muted">
-              Heftin Platform Admin dashboard: client organizations, tenant provisioning, and module ceilings.
+              Heftin Platform Admin dashboard: client organizations, academy onboarding, and module access.
             </p>
           </div>
 
@@ -1074,17 +1074,17 @@ export function PlatformPage() {
                   id="ceiling-drawer-title"
                   className="text-lg font-semibold text-foreground-strong"
                 >
-                  Module Ceiling: {drawerOrg.name}
+                  Module Access: {drawerOrg.name}
                 </h2>
                 <p className="mt-0.5 text-xs text-muted">
-                  Current revision: <span className="font-mono">v{ceilingData?.revision ?? drawerOrg.ceiling_revision}</span>
+                  Current version: <span className="font-mono">v{ceilingData?.revision ?? drawerOrg.ceiling_revision}</span>
                 </p>
               </div>
               <button
                 type="button"
                 onClick={() => setDrawerOrg(null)}
                 className="rounded-md p-1 text-muted hover:bg-surface hover:text-foreground"
-                aria-label="Close module ceiling drawer"
+                aria-label="Close module access drawer"
               >
                 <X size={18} />
               </button>
@@ -1293,7 +1293,7 @@ export function PlatformPage() {
                   onClick={() => void handleSaveCeiling()}
                   disabled={ceilingSaving || ceilingLoading || hasRevisionConflict}
                 >
-                  {ceilingSaving ? <Spinner size="sm" /> : 'Save Ceiling'}
+                  {ceilingSaving ? <Spinner size="sm" /> : 'Save Modules'}
                 </Button>
               </div>
             </div>
@@ -1304,10 +1304,10 @@ export function PlatformPage() {
       <Dialog
         open={saveAsBundleOpen}
         onClose={() => !savingAsBundle && setSaveAsBundleOpen(false)}
-        title="Save ceiling as module bundle"
+        title="Save modules as bundle"
         description={
           drawerOrg
-            ? `Creates a reusable bundle from ${drawerOrg.name}'s current saved ceiling.`
+            ? `Creates a reusable bundle from ${drawerOrg.name}'s current saved modules.`
             : undefined
         }
         className="max-w-md"

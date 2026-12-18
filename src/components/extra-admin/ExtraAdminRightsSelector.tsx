@@ -92,7 +92,7 @@ export function ExtraAdminRightsSelector({
           </h2>
 
           <p className="mt-1 text-sm text-muted">
-            Select staff access levels available in your organization's ceiling.
+            Select staff access levels available in your organization.
           </p>
         </div>
 
@@ -103,7 +103,7 @@ export function ExtraAdminRightsSelector({
 
       {availableModules.length === 0 ? (
         <div className="rounded-control border border-border p-4 text-sm text-muted">
-          No active staff module levels are available in your organization's ceiling.
+          No active staff module levels are available in your organization.
         </div>
       ) : (
         <div className="space-y-4">

@@ -91,17 +91,31 @@ export function normalizeAuditLogRecord(raw: unknown, index = 0): AuditLogRecord
     (typeof r.summary === 'string' && r.summary.trim()) ||
     'Recorded audit event'
 
+  const entityType =
+    typeof r.entity_type === 'string' && r.entity_type.trim() ? r.entity_type.trim() : undefined
+  const entityId =
+    typeof r.entity_id === 'string' && r.entity_id.trim() ? r.entity_id.trim() : undefined
+  const before =
+    r.before && typeof r.before === 'object' && !Array.isArray(r.before)
+      ? (r.before as Record<string, unknown>)
+      : null
+  const after =
+    r.after && typeof r.after === 'object' && !Array.isArray(r.after)
+      ? (r.after as Record<string, unknown>)
+      : null
+
   const target =
     (typeof r.target === 'string' && r.target.trim()) ||
     (typeof r.target_name === 'string' && r.target_name.trim()) ||
     (typeof r.resource === 'string' && r.resource.trim()) ||
     (typeof r.resource_name === 'string' && r.resource_name.trim()) ||
+    (entityType && entityId ? `${entityType}: ${entityId}` : entityType) ||
     (typeof r.resource_type === 'string' && r.resource_type.trim()) ||
     (typeof r.entity === 'string' && r.entity.trim()) ||
     (typeof r.detail === 'string' && r.detail.trim()) ||
     '-'
 
-  const orgIdRaw = r.organization_id ?? r.org_id ?? r.orgId
+  const orgIdRaw = r.organization_id ?? r.org_id ?? r.orgId ?? r.account_id
   const orgId = typeof orgIdRaw === 'string' && orgIdRaw.trim() ? orgIdRaw.trim() : undefined
 
   const orgNameRaw = r.organization_name ?? r.org_name ?? r.orgName
@@ -117,9 +131,35 @@ export function normalizeAuditLogRecord(raw: unknown, index = 0): AuditLogRecord
     role,
     action,
     target,
-    category: normalizeCategory(r.category ?? r.module ?? r.resource_type, action),
+    category: normalizeCategory(r.category ?? r.module ?? r.entity_type ?? r.resource_type, action),
+    source: 'audit',
+    entityType,
+    entityId,
+    before,
+    after,
     timestamp: formatTimestamp(r.created_at ?? r.timestamp ?? r.occurred_at),
   }
+}
+
+export function isAuditGovernanceEntry(
+  entry: Pick<AuditLogRecord, 'source' | 'category' | 'action' | 'entityType' | 'before' | 'after'>,
+): boolean {
+  if (entry.source === 'audit') return true
+  if (entry.entityType || entry.before || entry.after) return true
+  if (entry.category === 'organization' || entry.category === 'access' || entry.category === 'system') {
+    return true
+  }
+  const act = entry.action.toLowerCase()
+  return (
+    act.includes('audit') ||
+    act.includes('ceiling') ||
+    act.includes('bundle') ||
+    act.includes('role') ||
+    act.includes('right') ||
+    act.includes('org') ||
+    act.includes('academy') ||
+    act.includes('request')
+  )
 }
 
 export function isSuperAdminAuditEntry(
@@ -142,40 +182,64 @@ export function isSuperAdminAuditEntry(
   return actor === 'heftin super admin' || email === 'superadmin@heftin.edu'
 }
 
-function sanitizeParams(params?: AuditLogListParams): Record<string, unknown> | undefined {
+export function buildAuditQueryParams(
+  params?: AuditLogListParams,
+): Record<string, unknown> | undefined {
   if (!params) return undefined
-  const clean: Record<string, unknown> = {}
-  for (const [key, value] of Object.entries(params)) {
-    if (value === undefined || value === null || value === '' || value === 'all') continue
-    clean[key] = value
+  const requestedPage = Math.max(1, params.page ?? 1)
+  const requestedLimit = Math.min(200, Math.max(1, params.page_size ?? params.limit ?? 50))
+  const skip = params.offset ?? (requestedPage - 1) * requestedLimit
+  const clean: Record<string, unknown> = {
+    skip,
+    limit: requestedLimit,
   }
-  return Object.keys(clean).length > 0 ? clean : undefined
+  const orgId = params.org_id ?? params.organization_id
+  if (orgId) clean.org_id = orgId
+  if (params.actor_id) clean.actor_id = params.actor_id
+  if (params.action) clean.action = params.action
+  if (params.start_date) clean.from = params.start_date
+  if (params.end_date) clean.to = params.end_date
+  return clean
 }
 
 export const auditLogService = {
   async listAuditLogsPage(params?: AuditLogListParams): Promise<AuditLogPage> {
     const requestedPage = Math.max(1, params?.page ?? 1)
     const requestedPageSize = Math.max(1, params?.page_size ?? params?.limit ?? 25)
+    const scopedOrgId = params?.org_id ?? params?.organization_id
 
     if (isDevSession()) {
-      let items: AuditLogRecord[] = academyWorkspaceService.listActivity().map((entry) => ({
-        id: entry.id,
-        actor: entry.actor,
-        actorId: entry.actorId,
-        actorEmail: entry.actorEmail,
-        orgId: entry.orgId,
-        role: entry.role,
-        action: entry.action,
-        target: entry.target,
-        category: entry.category,
-        timestamp: entry.timestamp,
-      }))
+      let items: AuditLogRecord[] = academyWorkspaceService.listActivity().map((entry) => {
+        const base: AuditLogRecord = {
+          id: entry.id,
+          actor: entry.actor,
+          actorId: entry.actorId,
+          actorEmail: entry.actorEmail,
+          orgId: entry.orgId,
+          role: entry.role,
+          action: entry.action,
+          target: entry.target,
+          category: entry.category,
+          timestamp: entry.timestamp,
+        }
+        return {
+          ...base,
+          source: isAuditGovernanceEntry(base) ? 'audit' : 'activity',
+        }
+      })
 
-      if (params?.organization_id) {
+      if (scopedOrgId) {
         items = items.filter(
           (entry) =>
             !isSuperAdminAuditEntry(entry) &&
-            (!entry.orgId || entry.orgId === params.organization_id),
+            (!entry.orgId || entry.orgId === scopedOrgId),
+        )
+      }
+      if (params?.source && params.source !== 'all') {
+        items = items.filter((entry) =>
+          params.source === 'audit'
+            ? isAuditGovernanceEntry(entry)
+            : !isAuditGovernanceEntry(entry),
         )
       }
       if (params?.actor_id) {
@@ -198,12 +262,14 @@ export const auditLogService = {
       return { total: items.length, page: requestedPage, pageSize: requestedPageSize, items: items.slice(start, start + requestedPageSize) }
     }
 
-    const { data } = await api.get<unknown>('/audit-logs/', { params: sanitizeParams(params) })
+    const { data } = await api.get<unknown>('/audit-logs/', {
+      params: buildAuditQueryParams({ ...params, org_id: scopedOrgId, page: requestedPage, page_size: requestedPageSize }),
+    })
     const unwrapped = unwrapApiData<unknown>(data)
     let rawList: unknown[] = []
     let total = 0
-    let page = requestedPage
-    let pageSize = requestedPageSize
+    const page = requestedPage
+    const pageSize = requestedPageSize
 
     if (Array.isArray(unwrapped)) {
       rawList = unwrapped
@@ -217,21 +283,18 @@ export const auditLogService = {
       else rawList = extractPagedItems<unknown>(data).items
 
       total = typeof obj.total === 'number' ? obj.total : typeof obj.count === 'number' ? obj.count : rawList.length
-      if (typeof obj.page === 'number' && obj.page > 0) page = obj.page
-      if (typeof obj.page_size === 'number' && obj.page_size > 0) pageSize = obj.page_size
-      else if (typeof obj.limit === 'number' && obj.limit > 0) pageSize = obj.limit
     }
 
     const parsedItems = rawList
       .map((entry, idx) => normalizeAuditLogRecord(entry, idx))
       .filter((item): item is AuditLogRecord => item !== null)
 
-    const items = params?.organization_id
+    const items = scopedOrgId
       ? parsedItems.filter((entry) => !isSuperAdminAuditEntry(entry))
       : parsedItems
 
     const adjustedTotal =
-      params?.organization_id && parsedItems.length !== items.length
+      scopedOrgId && parsedItems.length !== items.length
         ? Math.max(0, total - (parsedItems.length - items.length))
         : total
 

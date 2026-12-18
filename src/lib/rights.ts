@@ -253,7 +253,7 @@ export const RIGHT_SPECIFICATIONS: Record<string, RightSpecification> = {
   'roles.create': {
     code: 'roles.create',
     label: 'Create Roles',
-    description: 'Define new organization roles within module ceiling boundaries.',
+    description: 'Define new organization roles using modules enabled for the academy.',
     audiences: ['super_admin', 'org_admin'],
   },
   'roles.edit': {
@@ -319,7 +319,7 @@ export const RIGHT_SPECIFICATIONS: Record<string, RightSpecification> = {
   'module_requests.create': {
     code: 'module_requests.create',
     label: 'Submit Module Requests',
-    description: 'Org Admins submit module ceiling expansion requests to Super Admin for review.',
+    description: 'Org Admins submit module access requests to Super Admin for review.',
     audiences: ['org_admin'],
   },
   'audit_logs.view': {
@@ -331,7 +331,7 @@ export const RIGHT_SPECIFICATIONS: Record<string, RightSpecification> = {
   'platform.orgs.view': {
     code: 'platform.orgs.view',
     label: 'View Organizations',
-    description: 'Browse all onboarded academies, quotas, and tenant ceiling states.',
+    description: 'Browse all onboarded academies, quotas, and enabled module access.',
     audiences: ['super_admin'],
   },
   'platform.catalog.view': {
@@ -342,14 +342,14 @@ export const RIGHT_SPECIFICATIONS: Record<string, RightSpecification> = {
   },
   'platform.ceilings.edit': {
     code: 'platform.ceilings.edit',
-    label: 'Manage Organization Ceilings & Bundles',
-    description: 'Provision academies, configure module ceilings, and create or apply rights bundles.',
+    label: 'Manage Organization Modules & Bundles',
+    description: 'Provision academies, configure enabled modules, and create or apply rights bundles.',
     audiences: ['super_admin'],
   },
   'platform.module_requests.review': {
     code: 'platform.module_requests.review',
     label: 'Review Module Requests',
-    description: 'Approve or reject academy ceiling expansion requests from Org Admins.',
+    description: 'Approve or reject academy module access requests from Org Admins.',
     audiences: ['super_admin'],
   },
   'platform.roles.edit': {

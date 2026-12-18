@@ -306,7 +306,7 @@ export function ModuleRequestsPage() {
           title="Module Requests"
           subtitle={
             isSuperAdmin
-              ? 'Approve or reject organization requests to expand their module ceiling.'
+              ? 'Approve or reject organization requests to enable additional modules.'
               : 'Request additional subjects or capability modules from Heftin Platform Administration.'
           }
           meta={[
@@ -348,7 +348,7 @@ export function ModuleRequestsPage() {
                     Organization Admin Request-Only Workflow
                   </p>
                   <p className="text-xs text-muted">
-                    Org Admins can submit ceiling expansion requests for Super Admin approval or withdraw open requests before review.
+                    Org Admins can submit module access requests for Super Admin approval or withdraw open requests before review.
                   </p>
                 </div>
               </div>
@@ -463,7 +463,7 @@ export function ModuleRequestsPage() {
                   description={
                     requests.length === 0
                       ? isSuperAdmin
-                        ? 'Requests submitted by academies to expand their ceiling appear here.'
+                        ? 'Requests submitted by academies for additional modules appear here.'
                         : 'Submit a request when your academy needs an additional subject or capability.'
                       : 'Try adjusting your search, organization, or status filter.'
                   }
@@ -653,7 +653,7 @@ export function ModuleRequestsPage() {
                           </span>
                         </span>
                         <span className="ml-2 shrink-0 text-[10px] capitalize text-muted">
-                          {alreadyGranted ? 'In ceiling' : m.kind}
+                          {alreadyGranted ? 'Enabled' : m.kind}
                         </span>
                       </label>
                     )
