@@ -434,7 +434,7 @@ function UsersPageContent({ orgId, embedded = false }: UsersPageProps) {
                 setIsCreateModalOpen(true)
               }}
             >
-              <Plus size={16} />
+              <Plus size={16} className="mr-1.5" />
               Add User
             </Button>}
           </div>

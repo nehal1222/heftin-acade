@@ -531,7 +531,7 @@ export function PlatformPage() {
                 setIsCreateModalOpen(true)
               }}
             >
-              <Plus size={16} />
+              <Plus size={16} className="mr-1.5" />
               Create Organization
             </Button>
           </div>
@@ -670,22 +670,14 @@ export function PlatformPage() {
                       </span>
                     </TableCell>
                     <TableCell className="text-right">
-                      <div className="flex flex-wrap items-center justify-end gap-2">
+                      <div className="flex flex-wrap items-center justify-end gap-3">
                         <Button
                           variant="outline"
                           size="sm"
                           onClick={() => openEditOrg(org)}
                         >
-                          <Pencil size={13} />
+                          <Pencil size={13} className="mr-1.5" />
                           Edit
-                        </Button>
-                        <Button
-                          variant="outline"
-                          size="sm"
-                          onClick={() => void handleOpenCeilingDrawer(org)}
-                        >
-                          <Shield size={14} />
-                          Module Ceiling
                         </Button>
                         {canManageOrganizationAccess && (
                           <Button

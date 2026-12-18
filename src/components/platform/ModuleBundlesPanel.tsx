@@ -592,7 +592,7 @@ export function ModuleBundlesPanel({
                       {formatDate(bundle.updated_at)}
                     </TableCell>
                     <TableCell className="text-right">
-                      <div className="flex flex-wrap items-center justify-end gap-1.5">
+                      <div className="flex flex-wrap items-center justify-end gap-2.5">
                         <Button
                           type="button"
                           variant="ghost"
@@ -600,7 +600,7 @@ export function ModuleBundlesPanel({
                           onClick={() => void handleInspectBundle(bundle)}
                           title="Inspect bundle"
                         >
-                          <Eye size={13} className="mr-1" />
+                          <Eye size={13} className="mr-1.5" />
                           View
                         </Button>
                         {canEdit && (
@@ -612,7 +612,7 @@ export function ModuleBundlesPanel({
                               onClick={() => openEditModal(bundle)}
                               title="Edit bundle"
                             >
-                              <Pencil size={13} className="mr-1" />
+                              <Pencil size={13} className="mr-1.5" />
                               Edit
                             </Button>
                             <Button
@@ -626,7 +626,7 @@ export function ModuleBundlesPanel({
                               }}
                               title="Copy bundle"
                             >
-                              <Copy size={13} className="mr-1" />
+                              <Copy size={13} className="mr-1.5" />
                               Copy
                             </Button>
                             <Button
@@ -636,7 +636,7 @@ export function ModuleBundlesPanel({
                               disabled={togglingId === bundle.id}
                               onClick={() => void handleToggleActive(bundle)}
                             >
-                              <Power size={13} className="mr-1" />
+                              <Power size={13} className="mr-1.5" />
                               {bundle.is_active ? 'Deactivate' : 'Activate'}
                             </Button>
                           </>
