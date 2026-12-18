@@ -11,6 +11,7 @@ import {
 } from 'lucide-react'
 import { Alert } from '@/components/ui/Alert'
 import { Button } from '@/components/ui/Button'
+import { Dialog } from '@/components/ui/Dialog'
 import { FormField } from '@/components/ui/FormField'
 import { Input } from '@/components/ui/Input'
 import { Select } from '@/components/ui/Select'
@@ -71,6 +72,8 @@ export function IndividualSignupFlow() {
   const [studyHours, setStudyHours] = useState('25')
   const [city, setCity] = useState('')
   const [bio, setBio] = useState('')
+  const [reviewAccountOpen, setReviewAccountOpen] = useState(false)
+  const [reviewProfileOpen, setReviewProfileOpen] = useState(false)
 
   useEffect(() => {
     if (resendCooldown <= 0) return
@@ -80,7 +83,7 @@ export function IndividualSignupFlow() {
     return () => window.clearInterval(timer)
   }, [resendCooldown])
 
-  async function handleAccountSubmit(event: FormEvent<HTMLFormElement>) {
+  function handleAccountSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     setServerError('')
     setStatusMessage('')
@@ -100,6 +103,13 @@ export function IndividualSignupFlow() {
     }
 
     setFieldErrors({})
+    setReviewAccountOpen(true)
+  }
+
+  async function confirmAccountSubmit() {
+    setServerError('')
+    setStatusMessage('')
+    setFieldErrors({})
     setSubmitting(true)
     try {
       const response = await authService.registerIndividual({
@@ -110,11 +120,13 @@ export function IndividualSignupFlow() {
         accepted_terms: acceptedTerms,
       })
 
+      setReviewAccountOpen(false)
       setPreviewOtp(response.preview_otp ?? null)
       setResendCooldown(30)
       setStatusMessage(`Verification code sent to ${response.email}.`)
       setStep(2)
     } catch (err) {
+      setReviewAccountOpen(false)
       setFieldErrors(getFieldErrors(err))
       setServerError(getErrorMessage(err, 'Unable to create your account right now.'))
     } finally {
@@ -175,7 +187,7 @@ export function IndividualSignupFlow() {
     setFieldErrors((prev) => ({ ...prev, preferred_subjects: '' }))
   }
 
-  async function handleProfileSubmit(event: FormEvent<HTMLFormElement>) {
+  function handleProfileSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     setServerError('')
 
@@ -193,6 +205,12 @@ export function IndividualSignupFlow() {
     }
 
     setFieldErrors({})
+    setReviewProfileOpen(true)
+  }
+
+  async function confirmProfileSubmit() {
+    setServerError('')
+    setFieldErrors({})
     setSubmitting(true)
     try {
       await authService.updateProfile({
@@ -205,9 +223,11 @@ export function IndividualSignupFlow() {
         city: city.trim(),
         bio: bio.trim(),
       })
+      setReviewProfileOpen(false)
       await reloadMe()
       navigate(ROUTES.DASHBOARD, { replace: true })
     } catch (err) {
+      setReviewProfileOpen(false)
       setServerError(getErrorMessage(err, 'Unable to save your learner profile.'))
     } finally {
       setSubmitting(false)
@@ -578,12 +598,143 @@ export function IndividualSignupFlow() {
       <p className="border-t border-border pt-5 text-center text-xs text-muted">
         Already have an account?{' '}
         <Link
-          to={`${ROUTES.LOGIN}?role=individual`}
+          to={ROUTES.LOGIN}
           className="font-semibold text-primary hover:text-primary-dark"
         >
-          Sign in
+          Login
         </Link>
       </p>
+
+      <Dialog
+        open={reviewAccountOpen}
+        onClose={() => {
+          if (!submitting) setReviewAccountOpen(false)
+        }}
+        title="Review account details"
+        description="Recheck your details below. Click Back to edit if you want to fix any mistake."
+        className="max-w-xl"
+      >
+        <div className="space-y-5">
+          <dl className="grid gap-4 rounded-lg border border-border bg-surface p-4 sm:grid-cols-2">
+            <div>
+              <dt className="text-xs font-medium text-muted">Full name</dt>
+              <dd className="mt-0.5 text-base font-semibold text-foreground-strong">
+                {fullName.trim()}
+              </dd>
+            </div>
+            <div>
+              <dt className="text-xs font-medium text-muted">Email address</dt>
+              <dd className="mt-0.5 break-all text-sm font-medium text-foreground">
+                {email.trim().toLowerCase()}
+              </dd>
+            </div>
+            <div>
+              <dt className="text-xs font-medium text-muted">Mobile</dt>
+              <dd className="mt-0.5 text-sm text-foreground">{mobile.trim() || 'Not provided'}</dd>
+            </div>
+            <div>
+              <dt className="text-xs font-medium text-muted">Password</dt>
+              <dd className="mt-0.5 font-mono text-sm text-foreground">
+                {'•'.repeat(Math.min(12, password.length || 8))}
+              </dd>
+            </div>
+          </dl>
+          <div className="flex flex-wrap justify-end gap-3 border-t border-border pt-4">
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => setReviewAccountOpen(false)}
+              disabled={submitting}
+            >
+              Back to edit
+            </Button>
+            <Button
+              type="button"
+              onClick={() => void confirmAccountSubmit()}
+              loading={submitting}
+            >
+              <CheckCircle2 size={16} className="mr-1.5" />
+              Verify &amp; continue
+            </Button>
+          </div>
+        </div>
+      </Dialog>
+
+      <Dialog
+        open={reviewProfileOpen}
+        onClose={() => {
+          if (!submitting) setReviewProfileOpen(false)
+        }}
+        title="Review profile details"
+        description="Recheck your profile setup below before saving."
+        className="max-w-xl"
+      >
+        <div className="space-y-5">
+          <dl className="grid gap-4 rounded-lg border border-border bg-surface p-4 sm:grid-cols-2">
+            <div>
+              <dt className="text-xs font-medium text-muted">Full name</dt>
+              <dd className="mt-0.5 text-base font-semibold text-foreground-strong">
+                {fullName.trim() || '—'}
+              </dd>
+            </div>
+            <div>
+              <dt className="text-xs font-medium text-muted">Target exam</dt>
+              <dd className="mt-0.5 text-base font-semibold text-foreground-strong">
+                {targetExam} ({targetYear})
+              </dd>
+            </div>
+            <div>
+              <dt className="text-xs font-medium text-muted">City / Town</dt>
+              <dd className="mt-0.5 text-sm font-medium text-foreground">{city.trim()}</dd>
+            </div>
+            <div>
+              <dt className="text-xs font-medium text-muted">Study hours / week</dt>
+              <dd className="mt-0.5 text-sm font-medium text-foreground">{studyHours} hrs/week</dd>
+            </div>
+            <div className="sm:col-span-2">
+              <dt className="text-xs font-medium text-muted">
+                Focus subjects ({preferredSubjects.length})
+              </dt>
+              <dd className="mt-2 flex flex-wrap gap-2">
+                {preferredSubjects.map((subj) => (
+                  <span
+                    key={subj}
+                    className="rounded-full border border-primary/25 bg-card px-3 py-1 text-sm font-medium text-foreground-strong"
+                  >
+                    {subj}
+                  </span>
+                ))}
+              </dd>
+            </div>
+            {bio.trim() && (
+              <div className="sm:col-span-2">
+                <dt className="text-xs font-medium text-muted">Preparation goal</dt>
+                <dd className="mt-1.5 rounded-md border border-border bg-card p-3 text-sm text-foreground">
+                  {bio.trim()}
+                </dd>
+              </div>
+            )}
+          </dl>
+          <div className="flex flex-wrap justify-end gap-3 border-t border-border pt-4">
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => setReviewProfileOpen(false)}
+              disabled={submitting}
+            >
+              Back to edit
+            </Button>
+            <Button
+              type="button"
+              onClick={() => void confirmProfileSubmit()}
+              loading={submitting}
+            >
+              <CheckCircle2 size={16} className="mr-1.5" />
+              Verify &amp; save profile
+            </Button>
+          </div>
+        </div>
+      </Dialog>
     </div>
   )
 }

@@ -1,4 +1,5 @@
 import { RIGHTS } from './rights.ts'
+import { EXAM_NAME_FORMAT_ERROR, isValidExamName } from './exam-timer.ts'
 import type { AuthAccess, RightCode } from '../types/auth.ts'
 import type {
   DashboardViewKind,
@@ -110,8 +111,19 @@ export function validatePrelimsExamInput(
 ): Record<string, string> {
   const errors: Record<string, string> = {}
 
-  if (!input.title.trim()) errors.title = 'Exam title is required.'
-  if (!input.subject.trim()) errors.subject = 'Subject is required.'
+  if (!input.title.trim()) {
+    errors.title = 'Exam title is required.'
+  } else if (!isValidExamName(input.title)) {
+    errors.title = EXAM_NAME_FORMAT_ERROR
+  }
+  if (!input.subject.trim()) {
+    errors.subject = 'Subject is required.'
+  } else if (!isValidExamName(input.subject)) {
+    errors.subject = EXAM_NAME_FORMAT_ERROR
+  }
+  if (input.startAt && Number.isNaN(new Date(input.startAt).getTime())) {
+    errors.startAt = 'Enter a valid start date and time.'
+  }
   if (!Number.isFinite(input.durationMinutes) || input.durationMinutes <= 0) {
     errors.durationMinutes = 'Duration must be greater than 0 minutes.'
   }

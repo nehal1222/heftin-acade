@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { RefreshCw, RotateCcw, Search } from 'lucide-react'
+import { RotateCcw, Search } from 'lucide-react'
 import { AppLayout } from '@/layouts/AppLayout'
 import { Alert } from '@/components/ui/Alert'
 import { AsyncState } from '@/components/ui/AsyncState'
@@ -19,7 +19,7 @@ import { StatusPill, WorkspaceHeader } from '@/components/dashboard/DashboardPri
 import { useAuth } from '@/contexts/useAuth'
 import { getApiState, type ApiStateKind } from '@/lib/api-state'
 import { getErrorMessage } from '@/lib/axios'
-import { auditLogService } from '@/services/audit-log.service'
+import { auditLogService, isSuperAdminAuditEntry } from '@/services/audit-log.service'
 import type { AuditLogCategory, AuditLogRecord } from '@/types/audit-log'
 
 const PAGE_SIZE = 25
@@ -31,14 +31,58 @@ export function ActivityPage() {
   const [page, setPage] = useState(1)
   const [loadState, setLoadState] = useState<ApiStateKind | 'ready'>('loading')
   const [loadError, setLoadError] = useState<string | null>(null)
-  const [refreshing, setRefreshing] = useState(false)
-  const [notice, setNotice] = useState<string | null>(null)
 
   const [search, setSearch] = useState('')
   const [category, setCategory] = useState<'all' | AuditLogCategory>('all')
   const [actorFilter, setActorFilter] = useState<string>('all')
+  const [knownActors, setKnownActors] = useState<Record<string, { label: string; actorId?: string }>>({})
 
   const orgId = access.heftin_admin ? undefined : user?.organization?.id
+
+  const mergeActors = useCallback(
+    (records: AuditLogRecord[]) => {
+      const scopedRecords = access.heftin_admin
+        ? records
+        : records.filter((entry) => !isSuperAdminAuditEntry(entry))
+      if (scopedRecords.length === 0) return
+      setKnownActors((prev) => {
+        let changed = false
+        const next = { ...prev }
+        scopedRecords.forEach((entry) => {
+          const key = entry.actorEmail?.toLowerCase() || entry.actor.toLowerCase()
+          const label = entry.actorEmail ? `${entry.actor} (${entry.actorEmail})` : entry.actor
+          const existing = next[key]
+          if (!existing || (!existing.actorId && entry.actorId) || existing.label !== label) {
+            next[key] = { label, actorId: entry.actorId ?? existing?.actorId }
+            changed = true
+          }
+        })
+        return changed ? next : prev
+      })
+    },
+    [access.heftin_admin],
+  )
+
+  useEffect(() => {
+    let active = true
+    void auditLogService
+      .listAuditLogsPage({
+        page: 1,
+        page_size: 100,
+        organization_id: orgId,
+      })
+      .then((res) => {
+        if (active) mergeActors(res.items)
+      })
+      .catch(() => {
+        // Primary list handler surfaces load errors.
+      })
+    return () => {
+      active = false
+    }
+  }, [orgId, mergeActors])
+
+  const selectedActorId = actorFilter !== 'all' ? knownActors[actorFilter]?.actorId : undefined
 
   const loadAuditLogs = useCallback(async () => {
     setLoadState('loading')
@@ -48,11 +92,20 @@ export function ActivityPage() {
         page,
         page_size: PAGE_SIZE,
         organization_id: orgId,
+        actor_id: selectedActorId,
         category: category !== 'all' ? category : undefined,
         search: search.trim() || undefined,
       })
-      setEntries(res.items)
-      setTotal(res.total)
+      const scopedItems = access.heftin_admin
+        ? res.items
+        : res.items.filter((entry) => !isSuperAdminAuditEntry(entry))
+      setEntries(scopedItems)
+      setTotal(
+        access.heftin_admin
+          ? res.total
+          : Math.max(scopedItems.length, res.total - (res.items.length - scopedItems.length)),
+      )
+      mergeActors(scopedItems)
       setLoadState('ready')
     } catch (err) {
       const state = getApiState(err)
@@ -61,57 +114,35 @@ export function ActivityPage() {
         setLoadError(getErrorMessage(err, 'Failed to load audit logs.'))
       }
     }
-  }, [page, orgId, category, search])
+  }, [page, orgId, selectedActorId, category, search, mergeActors, access.heftin_admin])
 
   useEffect(() => {
     void loadAuditLogs()
   }, [loadAuditLogs])
 
-  async function handleRefresh() {
-    if (loadState !== 'ready') {
-      await loadAuditLogs()
-      return
-    }
-    setRefreshing(true)
-    setNotice(null)
-    setLoadError(null)
-    try {
-      const [res] = await Promise.all([
-        auditLogService.listAuditLogsPage({
-          page,
-          page_size: PAGE_SIZE,
-          organization_id: orgId,
-          category: category !== 'all' ? category : undefined,
-          search: search.trim() || undefined,
-        }),
-        new Promise((resolve) => setTimeout(resolve, 200)),
-      ])
-      setEntries(res.items)
-      setTotal(res.total)
-      setNotice(`Audit logs refreshed (${res.total} entr${res.total === 1 ? 'y' : 'ies'}).`)
-    } catch (err) {
-      setLoadError(getErrorMessage(err, 'Failed to refresh audit logs.'))
-    } finally {
-      setRefreshing(false)
-    }
-  }
-
   const actorOptions = useMemo(() => {
     const map = new Map<string, string>()
+    Object.entries(knownActors).forEach(([value, info]) => {
+      map.set(value, info.label)
+    })
     entries.forEach((entry) => {
       const key = entry.actorEmail?.toLowerCase() || entry.actor.toLowerCase()
       if (!map.has(key)) {
         map.set(key, entry.actorEmail ? `${entry.actor} (${entry.actorEmail})` : entry.actor)
       }
     })
+    if (actorFilter !== 'all' && !map.has(actorFilter)) {
+      map.set(actorFilter, actorFilter)
+    }
     return Array.from(map.entries())
       .map(([value, label]) => ({ value, label }))
       .sort((a, b) => a.label.localeCompare(b.label))
-  }, [entries])
+  }, [knownActors, entries, actorFilter])
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase()
     return entries.filter((e) => {
+      if (!access.heftin_admin && isSuperAdminAuditEntry(e)) return false
       if (category !== 'all' && e.category !== category) return false
       if (actorFilter !== 'all') {
         const actorKey = e.actorEmail?.toLowerCase() || e.actor.toLowerCase()
@@ -148,8 +179,8 @@ export function ActivityPage() {
               : 'Chronological trace of role, batch, attendance, and exam updates in your academy.'
           }
           actions={
-            <div className="flex flex-wrap items-center gap-2">
-              {hasFilters && (
+            hasFilters ? (
+              <div className="flex flex-wrap items-center gap-2">
                 <Button
                   type="button"
                   variant="ghost"
@@ -164,25 +195,11 @@ export function ActivityPage() {
                   <RotateCcw size={13} className="mr-1.5" />
                   Reset
                 </Button>
-              )}
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                onClick={() => void handleRefresh()}
-                disabled={refreshing || loadState === 'loading'}
-              >
-                <RefreshCw
-                  size={13}
-                  className={`mr-1.5 ${refreshing || loadState === 'loading' ? 'animate-spin' : ''}`}
-                />
-                {refreshing ? 'Refreshing...' : 'Refresh'}
-              </Button>
-            </div>
+              </div>
+            ) : undefined
           }
         />
 
-        {notice && <Alert variant="success" onDismiss={() => setNotice(null)}>{notice}</Alert>}
         {loadError && <Alert variant="error" onDismiss={() => setLoadError(null)}>{loadError}</Alert>}
 
         <Card className="space-y-4">
@@ -204,7 +221,10 @@ export function ActivityPage() {
             <Select
               aria-label="Filter by user profile"
               value={actorFilter}
-              onChange={(e) => setActorFilter(e.target.value)}
+              onChange={(e) => {
+                setActorFilter(e.target.value)
+                setPage(1)
+              }}
               className="h-9 w-56 text-xs"
             >
               <option value="all">All user profiles</option>

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react'
 import { Link, useLocation, useParams } from 'react-router-dom'
 import {
   AlertTriangle,
@@ -15,6 +15,9 @@ import { AsyncState } from '@/components/ui/AsyncState'
 import { Button } from '@/components/ui/Button'
 import { Card } from '@/components/ui/Card'
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog'
+import { Dialog } from '@/components/ui/Dialog'
+import { FormField } from '@/components/ui/FormField'
+import { Input } from '@/components/ui/Input'
 import { Spinner } from '@/components/ui/Spinner'
 import { StatusPill, WorkspaceHeader } from '@/components/dashboard/DashboardPrimitives'
 import { UsersPage } from '@/pages/UsersPage'
@@ -22,15 +25,16 @@ import { RolesPage } from '@/pages/RolesPage'
 import { getApiState, type ApiStateKind } from '@/lib/api-state'
 import { getErrorMessage } from '@/lib/axios'
 import { ROUTES } from '@/lib/constants'
-import { ENTITLEMENT_BUNDLES } from '@/lib/entitlement-bundles'
 import { catalogService } from '@/services/catalog.service'
+import { moduleBundleService } from '@/services/module-bundle.service'
 import {
   isRevisionConflictError,
   organizationService,
 } from '@/services/organization.service'
 import { resolveModuleGroups } from '@/services/org-normalizers'
 import type { ModuleOut } from '@/types/catalog'
-import type { CeilingOut, OrganizationOut } from '@/types/organization'
+import type { BundleOut } from '@/types/module-bundle'
+import type { ApplyBundleMode, CeilingOut, OrganizationOut } from '@/types/organization'
 
 type AccessTab = 'overview' | 'users' | 'roles'
 
@@ -53,6 +57,13 @@ export function OrganizationAccessPage() {
   const [actionError, setActionError] = useState<string | null>(null)
   const [confirmDeactivateOpen, setConfirmDeactivateOpen] = useState(false)
   const [togglingStatus, setTogglingStatus] = useState(false)
+  const [activeBundles, setActiveBundles] = useState<BundleOut[]>([])
+  const [bundleMode, setBundleMode] = useState<ApplyBundleMode>('replace')
+  const [applyingBundleId, setApplyingBundleId] = useState<string | null>(null)
+  const [saveAsBundleOpen, setSaveAsBundleOpen] = useState(false)
+  const [saveBundleName, setSaveBundleName] = useState('')
+  const [saveBundleDesc, setSaveBundleDesc] = useState('')
+  const [savingAsBundle, setSavingAsBundle] = useState(false)
 
   const loadOrganizationTwin = useCallback(async () => {
     if (!orgId) return
@@ -61,14 +72,16 @@ export function OrganizationAccessPage() {
     setActionError(null)
     setHasConflict(false)
     try {
-      const [loadedOrg, loadedCeiling, loadedCatalog] = await Promise.all([
+      const [loadedOrg, loadedCeiling, loadedCatalog, loadedBundles] = await Promise.all([
         organizationService.getOrg(orgId),
         organizationService.getCeiling(orgId),
         catalogService.listModules(),
+        moduleBundleService.listAllBundles({ is_active: true }).catch(() => [] as BundleOut[]),
       ])
       setOrg(loadedOrg)
       setCeiling(loadedCeiling)
       setCatalog(loadedCatalog)
+      setActiveBundles(loadedBundles)
       setInitialCodes(loadedCeiling.modules)
       setSelectedCodes(loadedCeiling.modules)
       setApiState('empty')
@@ -105,14 +118,71 @@ export function OrganizationAccessPage() {
     )
   }
 
-  function handleApplyBundle(bundleModules: string[]) {
-    const validCatalogCodes = new Set(catalog.map((m) => m.code))
-    const filtered =
-      validCatalogCodes.size > 0
-        ? bundleModules.filter((code) => validCatalogCodes.has(code))
-        : bundleModules
-    setSelectedCodes(filtered)
+  async function handleApplyBundle(bundle: BundleOut) {
+    if (!orgId || !ceiling) return
+    setApplyingBundleId(bundle.id)
     setActionError(null)
+    setNotice(null)
+    setHasConflict(false)
+    try {
+      const updated = await organizationService.applyBundle(orgId, {
+        bundle_id: bundle.id,
+        expected_revision: ceiling.revision,
+        mode: bundleMode,
+      })
+      setCeiling(updated)
+      setInitialCodes(updated.modules)
+      setSelectedCodes(updated.modules)
+      setOrg((prev) =>
+        prev
+          ? {
+              ...prev,
+              ceiling_revision: updated.revision,
+              modules: { ...prev.modules, standard: updated.modules.length },
+            }
+          : prev,
+      )
+      setNotice(
+        `Applied bundle "${bundle.name}" (${bundleMode}) to ceiling v${updated.revision}.`,
+      )
+    } catch (err) {
+      if (isRevisionConflictError(err)) {
+        setHasConflict(true)
+        setActionError(
+          'Another admin updated this ceiling (409 revision_conflict). Reload latest revision before applying a bundle.',
+        )
+      } else {
+        setActionError(getErrorMessage(err, 'Failed to apply module bundle.'))
+      }
+    } finally {
+      setApplyingBundleId(null)
+    }
+  }
+
+  async function handleSaveCeilingAsBundle(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    if (!orgId || saveBundleName.trim().length < 2) return
+    setSavingAsBundle(true)
+    setActionError(null)
+    setNotice(null)
+    try {
+      const created = await moduleBundleService.bundleFromOrg(orgId, {
+        name: saveBundleName.trim(),
+        description: saveBundleDesc.trim() || null,
+      })
+      setSaveAsBundleOpen(false)
+      setSaveBundleName('')
+      setSaveBundleDesc('')
+      const refreshedBundles = await moduleBundleService
+        .listAllBundles({ is_active: true })
+        .catch(() => activeBundles)
+      setActiveBundles(refreshedBundles)
+      setNotice(`Saved organization ceiling as bundle "${created.name}".`)
+    } catch (err) {
+      setActionError(getErrorMessage(err, 'Failed to create bundle from organization ceiling.'))
+    } finally {
+      setSavingAsBundle(false)
+    }
   }
 
   async function handleSaveCeiling() {
@@ -217,15 +287,6 @@ export function OrganizationAccessPage() {
             org ? (
               <div className="flex items-center gap-2">
                 <Button
-                  variant="outline"
-                  size="sm"
-                  onClick={() => void loadOrganizationTwin()}
-                  disabled={apiState === 'loading'}
-                >
-                  <RefreshCw size={14} className={apiState === 'loading' ? 'animate-spin' : ''} />
-                  Refresh
-                </Button>
-                <Button
                   variant={org.is_active ? 'outline' : 'primary'}
                   size="sm"
                   onClick={() =>
@@ -313,32 +374,61 @@ export function OrganizationAccessPage() {
                       <Package size={16} className="text-primary" />
                       <div>
                         <h2 className="text-sm font-semibold text-foreground-strong">
-                          Quick-Apply Entitlement Bundles
+                          Apply Module Bundle
                         </h2>
                         <p className="text-xs text-muted">
-                          Apply a preset pack, then fine-tune individual modules below before saving.
+                          Apply an active bundle directly to this organization&apos;s ceiling in Replace or Merge mode.
                         </p>
                       </div>
                     </div>
+                    <div className="flex items-center gap-1 rounded-control border border-border bg-surface p-1 text-xs">
+                      {(['replace', 'merge'] as const).map((mode) => (
+                        <button
+                          key={mode}
+                          type="button"
+                          onClick={() => setBundleMode(mode)}
+                          className={`rounded px-2.5 py-1 font-semibold capitalize ${
+                            bundleMode === mode
+                              ? 'bg-primary text-primary-foreground shadow-sm'
+                              : 'text-muted hover:text-foreground'
+                          }`}
+                        >
+                          {mode}
+                        </button>
+                      ))}
+                    </div>
                   </div>
-                  <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-                    {ENTITLEMENT_BUNDLES.map((bundle) => (
-                      <button
-                        key={bundle.id}
-                        type="button"
-                        onClick={() => handleApplyBundle(bundle.modules)}
-                        className="rounded-control border border-border bg-surface p-3 text-left transition-colors hover:border-primary/60 hover:bg-primary-soft/20"
-                      >
-                        <p className="text-xs font-semibold text-foreground-strong">
-                          {bundle.name}
-                        </p>
-                        <p className="mt-0.5 text-[11px] text-muted">{bundle.tagline}</p>
-                        <p className="mt-2 font-mono text-[11px] font-semibold text-primary">
-                          {bundle.modules.length} modules
-                        </p>
-                      </button>
-                    ))}
-                  </div>
+                  {activeBundles.length === 0 ? (
+                    <p className="text-xs text-muted">
+                      No active module bundles found. Create bundles in Platform Administration.
+                    </p>
+                  ) : (
+                    <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+                      {activeBundles.map((bundle) => (
+                        <button
+                          key={bundle.id}
+                          type="button"
+                          disabled={
+                            Boolean(applyingBundleId) || savingCeiling || hasConflict
+                          }
+                          onClick={() => void handleApplyBundle(bundle)}
+                          className="rounded-control border border-border bg-surface p-3 text-left transition-colors hover:border-primary/60 hover:bg-primary-soft/20 disabled:opacity-50"
+                        >
+                          <p className="text-xs font-semibold text-foreground-strong">
+                            {bundle.name}
+                          </p>
+                          <p className="mt-0.5 line-clamp-2 text-[11px] text-muted">
+                            {bundle.description || 'Module bundle'}
+                          </p>
+                          <p className="mt-2 font-mono text-[11px] font-semibold text-primary">
+                            {applyingBundleId === bundle.id
+                              ? 'Applying...'
+                              : `${bundle.modules.length} modules · ${bundleMode}`}
+                          </p>
+                        </button>
+                      ))}
+                    </div>
+                  )}
                 </Card>
 
                 <Card className="space-y-5">
@@ -354,13 +444,29 @@ export function OrganizationAccessPage() {
                         </p>
                       </div>
                     </div>
-                    <Button
-                      size="sm"
-                      onClick={() => void handleSaveCeiling()}
-                      disabled={!ceilingDirty || savingCeiling || hasConflict}
-                    >
-                      {savingCeiling ? <Spinner size="sm" /> : 'Save Ceiling'}
-                    </Button>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        onClick={() => {
+                          setSaveBundleName(`${displayName} Preset`)
+                          setSaveBundleDesc('')
+                          setSaveAsBundleOpen(true)
+                        }}
+                        disabled={savingCeiling}
+                      >
+                        <Package size={14} className="mr-1.5" />
+                        Save as Bundle
+                      </Button>
+                      <Button
+                        size="sm"
+                        onClick={() => void handleSaveCeiling()}
+                        disabled={!ceilingDirty || savingCeiling || hasConflict}
+                      >
+                        {savingCeiling ? <Spinner size="sm" /> : 'Save Ceiling'}
+                      </Button>
+                    </div>
                   </div>
 
                   {untickedActiveCodes.length > 0 && (
@@ -455,6 +561,48 @@ export function OrganizationAccessPage() {
         confirmVariant="danger"
         loading={togglingStatus}
       />
+
+      <Dialog
+        open={saveAsBundleOpen}
+        onClose={() => !savingAsBundle && setSaveAsBundleOpen(false)}
+        title="Save ceiling as module bundle"
+        description={`Creates a reusable module bundle from ${displayName}'s current ceiling.`}
+        className="max-w-md"
+      >
+        <form onSubmit={(e) => void handleSaveCeilingAsBundle(e)} className="space-y-4">
+          <FormField label="Bundle name *" htmlFor="oa-bundle-name">
+            <Input
+              id="oa-bundle-name"
+              value={saveBundleName}
+              onChange={(e) => setSaveBundleName(e.target.value)}
+              minLength={2}
+              maxLength={80}
+              required
+            />
+          </FormField>
+          <FormField label="Description" htmlFor="oa-bundle-desc">
+            <Input
+              id="oa-bundle-desc"
+              value={saveBundleDesc}
+              onChange={(e) => setSaveBundleDesc(e.target.value)}
+              maxLength={500}
+            />
+          </FormField>
+          <div className="flex justify-end gap-2">
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => setSaveAsBundleOpen(false)}
+              disabled={savingAsBundle}
+            >
+              Cancel
+            </Button>
+            <Button type="submit" loading={savingAsBundle}>
+              Create bundle
+            </Button>
+          </div>
+        </form>
+      </Dialog>
     </AppLayout>
   )
 }

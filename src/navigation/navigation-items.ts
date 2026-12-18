@@ -58,7 +58,7 @@ const NAV_ITEMS: NavItem[] = [
     icon: BookOpen,
     anyOfRights: [RIGHTS.ROLES_VIEW, RIGHTS.CUSTOM_MODULES_VIEW, RIGHTS.PLATFORM_CATALOG_VIEW],
   },
-  { label: 'Extra Admin', to: ROUTES.EXTRA_ADMIN, icon: ShieldCheck, extraAdminOnly: true },
+  { label: 'Provision Staff', to: ROUTES.EXTRA_ADMIN, icon: ShieldCheck, extraAdminOnly: true },
   {
     label: 'Platform',
     to: ROUTES.PLATFORM,
@@ -128,7 +128,7 @@ export function getSidebarGroups(
       hasAny([RIGHTS.PLATFORM_ROLES_EDIT, RIGHTS.PLATFORM_USERS_EDIT])
         ? [{ label: 'Academy Access', to: ACADEMY_ROUTES.ACADEMY_ACCESS, icon: KeyRound }]
         : []),
-      ...(has(RIGHTS.PLATFORM_CATALOG_VIEW)
+      ...(hasAny([RIGHTS.PLATFORM_CATALOG_VIEW, RIGHTS.PLATFORM_CEILINGS_EDIT])
         ? [{ label: 'Rights Catalog', to: ROUTES.CATALOG, icon: BookOpen }]
         : []),
       ...(hasAny([RIGHTS.PLATFORM_ORGS_VIEW, RIGHTS.AUDIT_LOGS_VIEW])
@@ -150,7 +150,7 @@ export function getSidebarGroups(
       ...(hasAny([RIGHTS.TESTS_PUBLISH, RIGHTS.MATERIAL_EDIT])
         ? [{ label: 'Question Bank', to: ACADEMY_ROUTES.QUESTION_BANK, icon: HelpCircle }]
         : []),
-      ...(has(RIGHTS.PLATFORM_CEILINGS_EDIT)
+      ...(hasAny([RIGHTS.PLATFORM_CEILINGS_EDIT, RIGHTS.PLATFORM_MODULE_REQUESTS_REVIEW])
         ? [{ label: 'Module Requests', to: ACADEMY_ROUTES.MODULE_REQUESTS, icon: FileCheck2 }]
         : []),
       ...(has(RIGHTS.PLATFORM_LEADS_VIEW)

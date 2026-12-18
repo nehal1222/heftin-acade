@@ -1,6 +1,6 @@
 
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { Package, Plus, RefreshCw, Search } from 'lucide-react'
+import { Package, Plus, Search } from 'lucide-react'
 
 import { AppLayout } from '@/layouts/AppLayout'
 
@@ -260,20 +260,6 @@ export function CustomModulesPage() {
           </div>
 
           <div className="flex items-center gap-2">
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={() => void loadData()}
-              disabled={isLoading}
-              title="Refresh custom modules"
-              className="h-9 w-9 p-0"
-            >
-              <RefreshCw
-                size={14}
-                className={isLoading ? 'animate-spin' : ''}
-              />
-            </Button>
-
             {canCreate && (
               <Button
                 variant="primary"

@@ -28,13 +28,18 @@ export interface ModuleRequestItem {
   id: string
   orgId: string
   orgName: string
+  modules: string[]
   moduleCode: string
   moduleName: string
   requestedBy: string
+  requestedById?: string
   reason: string
-  status: 'pending' | 'approved' | 'rejected'
+  status: 'open' | 'approved' | 'rejected' | 'withdrawn'
   reviewNote: string
+  reviewedBy?: string | null
+  reviewedAt?: string | null
   createdAt: string
+  updatedAt?: string
 }
 
 export interface ModuleRequestExample {
@@ -132,11 +137,14 @@ export interface PlatformAdminRecord {
   id: string
   fullName: string
   email: string
+  employeeId?: string
+  contact?: string
+  organizationId?: string
+  organizationName?: string
   designation: string
-  scope: 'Full Platform' | 'Academies & Ceilings' | 'Leads & Support' | 'Exam Operations'
+  scope: 'Platform SuperAdmin' | 'Platform Admin' | 'Platform Sales Admin'
   isActive: boolean
   addedAt: string
-
 }
 
 export interface AcademyQuotaRecord {
@@ -265,11 +273,12 @@ const DEFAULT_REQUESTS: ModuleRequestItem[] = [
     id: 'mr-201',
     orgId: 'org-vajra-ias',
     orgName: 'Vajra IAS Academy',
+    modules: ['biology'],
     moduleCode: 'biology',
     moduleName: 'Biology',
     requestedBy: 'admin@vajraias.edu',
     reason: 'Expanding Science & Tech Prelims 2026 batch to include Biology & Ecology timed drills.',
-    status: 'pending',
+    status: 'open',
     reviewNote: '',
     createdAt: 'Today, 10:15 AM',
   },
@@ -277,11 +286,12 @@ const DEFAULT_REQUESTS: ModuleRequestItem[] = [
     id: 'mr-202',
     orgId: 'org-sankalp-sci',
     orgName: 'Sankalp JEE & NEET Institute',
+    modules: ['custom_modules'],
     moduleCode: 'custom_modules',
     moduleName: 'Custom Modules',
     requestedBy: 'principal@sankalp.edu',
     reason: 'Need invigilator-only subset for weekend mock test supervision.',
-    status: 'pending',
+    status: 'open',
     reviewNote: '',
     createdAt: 'Yesterday',
   },
@@ -289,6 +299,7 @@ const DEFAULT_REQUESTS: ModuleRequestItem[] = [
     id: 'mr-203',
     orgId: 'heftin-academy-test-org',
     orgName: 'Heftin Academy Test Organization',
+    modules: ['attendance'],
     moduleCode: 'attendance',
     moduleName: 'Attendance',
     requestedBy: 'admin@heftin.edu',
@@ -492,8 +503,12 @@ const DEFAULT_PLATFORM_ADMINS: PlatformAdminRecord[] = [
     id: 'pa-1',
     fullName: 'Heftin Super Admin',
     email: 'superadmin@heftin.edu',
-    designation: 'Head of Platform Operations',
-    scope: 'Full Platform',
+    employeeId: 'EMP-HQ-01',
+    contact: '+91 98100 10001',
+    organizationId: 'platform',
+    organizationName: 'All Academies (Platform)',
+    designation: 'Platform Operations',
+    scope: 'Platform SuperAdmin',
     isActive: true,
     addedAt: 'Jan 2026',
   },
@@ -501,17 +516,25 @@ const DEFAULT_PLATFORM_ADMINS: PlatformAdminRecord[] = [
     id: 'pa-2',
     fullName: 'Kavita Nair',
     email: 'kavita.ops@heftin.academy',
-    designation: 'Academy Onboarding Lead',
-    scope: 'Academies & Ceilings',
+    employeeId: 'EMP-OPS-02',
+    contact: '+91 98201 44120',
+    organizationId: 'org-vajra-ias',
+    organizationName: 'Vajra IAS Academy',
+    designation: 'Institute Onboarding Lead',
+    scope: 'Platform Admin',
     isActive: true,
     addedAt: 'Feb 2026',
   },
   {
     id: 'pa-3',
     fullName: 'Siddharth Rao',
-    email: 'siddharth.exams@heftin.academy',
-    designation: 'Examination Operations Manager',
-    scope: 'Exam Operations',
+    email: 'siddharth.sales@heftin.academy',
+    employeeId: 'EMP-SLS-03',
+    contact: '+91 98450 77890',
+    organizationId: 'heftin-academy-test-org',
+    organizationName: 'Heftin Academy Test Organization',
+    designation: 'Sales & Request-Access Leads',
+    scope: 'Platform Sales Admin',
     isActive: true,
     addedAt: 'Mar 2026',
   },
@@ -650,7 +673,33 @@ export const academyWorkspaceService = {
   },
 
   listModuleRequests(): ModuleRequestItem[] {
-    return read<ModuleRequestItem[]>(KEYS.REQUESTS, DEFAULT_REQUESTS)
+    const raw = read<Array<Omit<ModuleRequestItem, 'status'> & { status?: string; modules?: string[] }>>(
+      KEYS.REQUESTS,
+      DEFAULT_REQUESTS,
+    )
+    return raw.map((item) => {
+      const normalizedStatus =
+        item.status === 'pending'
+          ? 'open'
+          : item.status === 'approved' ||
+              item.status === 'rejected' ||
+              item.status === 'withdrawn' ||
+              item.status === 'open'
+            ? item.status
+            : 'open'
+      const modules =
+        Array.isArray(item.modules) && item.modules.length > 0
+          ? item.modules
+          : item.moduleCode
+            ? [item.moduleCode]
+            : []
+      return {
+        ...item,
+        modules,
+        moduleCode: item.moduleCode || modules[0] || '',
+        status: normalizedStatus,
+      }
+    })
   },
   createModuleRequest(item: ModuleRequestItem): ModuleRequestItem[] {
     const next = [item, ...academyWorkspaceService.listModuleRequests()]
@@ -659,11 +708,22 @@ export const academyWorkspaceService = {
   },
   decideModuleRequest(
     id: string,
-    status: 'approved' | 'rejected',
+    status: 'approved' | 'rejected' | 'withdrawn',
     reviewNote: string,
+    reviewedBy?: string | null,
   ): ModuleRequestItem[] {
+    const now = new Date().toISOString()
     const next = academyWorkspaceService.listModuleRequests().map((item) =>
-      item.id === id ? { ...item, status, reviewNote } : item,
+      item.id === id
+        ? {
+            ...item,
+            status,
+            reviewNote,
+            reviewedBy: reviewedBy ?? item.reviewedBy ?? null,
+            reviewedAt: now,
+            updatedAt: now,
+          }
+        : item,
     )
     write(KEYS.REQUESTS, next)
     return next
@@ -822,12 +882,52 @@ export const academyWorkspaceService = {
   },
 
   listPlatformAdmins(): PlatformAdminRecord[] {
-    return read<PlatformAdminRecord[]>(KEYS.PLATFORM_ADMINS, DEFAULT_PLATFORM_ADMINS)
+    const stored = read<PlatformAdminRecord[]>(KEYS.PLATFORM_ADMINS, DEFAULT_PLATFORM_ADMINS)
+    const defaultsById = new Map(DEFAULT_PLATFORM_ADMINS.map((d) => [d.id, d]))
+    const normalizeScope = (
+      rawScope: string | undefined,
+      fallbackScope: PlatformAdminRecord['scope'],
+    ): PlatformAdminRecord['scope'] => {
+      if (rawScope === 'Platform SuperAdmin' || rawScope === 'Full Platform') {
+        return 'Platform SuperAdmin'
+      }
+      if (rawScope === 'Platform Sales Admin' || rawScope === 'Leads & Support') {
+        return 'Platform Sales Admin'
+      }
+      if (
+        rawScope === 'Platform Admin' ||
+        rawScope === 'Academies & Ceilings' ||
+        rawScope === 'Exam Operations'
+      ) {
+        return 'Platform Admin'
+      }
+      return fallbackScope
+    }
+    return stored.map((item) => {
+      const fallback = defaultsById.get(item.id)
+      return {
+        ...item,
+        employeeId: item.employeeId ?? fallback?.employeeId ?? '',
+        contact: item.contact ?? fallback?.contact ?? '',
+        organizationId: item.organizationId ?? fallback?.organizationId ?? 'platform',
+        organizationName:
+          item.organizationName ?? fallback?.organizationName ?? 'All Academies (Platform)',
+      }
+    })
   },
   savePlatformAdmin(admin: PlatformAdminRecord): PlatformAdminRecord[] {
     const list = academyWorkspaceService.listPlatformAdmins()
-    const exists = list.some((a) => a.id === admin.id)
-    const next = exists ? list.map((a) => (a.id === admin.id ? admin : a)) : [admin, ...list]
+    const normalized: PlatformAdminRecord = {
+      ...admin,
+      employeeId: admin.employeeId?.trim() || '',
+      contact: admin.contact?.trim() || '',
+      organizationId: admin.organizationId || 'platform',
+      organizationName: admin.organizationName || 'All Academies (Platform)',
+    }
+    const exists = list.some((a) => a.id === normalized.id)
+    const next = exists
+      ? list.map((a) => (a.id === normalized.id ? normalized : a))
+      : [normalized, ...list]
     write(KEYS.PLATFORM_ADMINS, next)
     return next
   },

@@ -24,7 +24,7 @@ const PAGE_TITLES: Record<string, string> = {
   [ROUTES.BATCHES]: 'Batches & Cohorts',
   [ROUTES.CUSTOM_MODULES]: 'Custom Modules',
   [ROUTES.ORG_ADMIN]: 'Organization Admin',
-  [ROUTES.EXTRA_ADMIN]: 'Extra Admin Provisioning',
+  [ROUTES.EXTRA_ADMIN]: 'Custom Staff Provisioning',
   [ROUTES.CHANGE_PASSWORD]: 'Change Password',
   [ACADEMY_ROUTES.EXAMS]: 'Exams & Assessments',
   [ACADEMY_ROUTES.QUESTION_BANK]: 'Question Bank',
@@ -77,11 +77,43 @@ export function AppLayout({ children, nav, title }: AppLayoutProps) {
   }
 
   return (
-    <div className="flex min-h-screen flex-col bg-surface text-foreground">
-{/* Mobile Drawer */}
+    <div className="flex min-h-screen bg-surface text-foreground">
+      {/* Fixed Non-Scrolling Desktop Sidebar */}
+      <aside
+        aria-label="Primary navigation"
+        className="hidden md:fixed md:inset-y-0 md:left-0 md:z-40 md:flex md:w-64 md:flex-col md:border-r md:border-border md:bg-card"
+      >
+        <div className="flex h-16 shrink-0 items-center gap-2.5 border-b border-border px-4">
+          <Link to={ROUTES.DASHBOARD} className="flex items-center gap-2.5">
+            <img
+              src="/heftin-logo.png"
+              alt="Heftin Academy"
+              className="h-8 w-8 rounded-control border border-border bg-white object-cover"
+            />
+            <span className="font-display text-sm font-semibold text-foreground-strong">
+              {brandTitle}
+            </span>
+          </Link>
+        </div>
+        <nav className="flex-1 overflow-y-auto px-3.5 py-4 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+          {navigation}
+        </nav>
+        <div className="shrink-0 border-t border-border p-3">
+          <button
+            type="button"
+            onClick={() => void handleLogout()}
+            className="flex w-full items-center justify-center gap-2 rounded-control border border-border bg-surface px-3.5 py-2 text-xs font-semibold text-foreground-strong hover:bg-primary-soft hover:text-primary-dark"
+          >
+            <LogOut size={14} />
+            Sign out
+          </button>
+        </div>
+      </aside>
+
+      {/* Mobile Drawer (< 768px) */}
       {drawerOpen && (
         <div
-          className="fixed inset-0 z-50 flex"
+          className="fixed inset-0 z-50 flex md:hidden"
           onMouseDown={(event) => {
             if (event.target === event.currentTarget) setDrawerOpen(false)
           }}
@@ -108,12 +140,12 @@ export function AppLayout({ children, nav, title }: AppLayoutProps) {
                 <X size={18} />
               </button>
             </div>
-            <nav className="flex-1 overflow-y-auto px-4 py-5">{navigation}</nav>
-            <div className="space-y-3 border-t border-border p-4">
+            <nav className="flex-1 overflow-y-auto px-3 py-3">{navigation}</nav>
+            <div className="shrink-0 border-t border-border p-3">
               <button
                 type="button"
                 onClick={() => void handleLogout()}
-                className="flex w-full items-center justify-center gap-2 rounded-control border border-border bg-surface px-3.5 py-2.5 text-xs font-semibold text-foreground-strong hover:bg-primary-soft hover:text-primary-dark"
+                className="flex w-full items-center justify-center gap-2 rounded-control border border-border bg-surface px-3.5 py-2 text-xs font-semibold text-foreground-strong hover:bg-primary-soft hover:text-primary-dark"
               >
                 <LogOut size={14} />
                 Sign out
@@ -124,18 +156,18 @@ export function AppLayout({ children, nav, title }: AppLayoutProps) {
       )}
 
       {/* Main Content Shell */}
-      <div className="flex min-w-0 flex-1 flex-col">
+      <div className="flex min-w-0 flex-1 flex-col md:pl-64">
         <header className="sticky top-0 z-30 flex h-16 items-center justify-between gap-4 border-b border-border bg-card px-5 sm:px-8">
           <div className="flex min-w-0 items-center gap-3">
             <button
               type="button"
               onClick={() => setDrawerOpen(true)}
               aria-label="Open navigation"
-              className="rounded-control p-1.5 text-muted hover:bg-surface hover:text-foreground-strong"
+              className="rounded-control p-1.5 text-muted hover:bg-surface hover:text-foreground-strong md:hidden"
             >
               <Menu size={20} />
             </button>
-            <Link to={ROUTES.DASHBOARD} className="flex shrink-0 items-center gap-2">
+            <Link to={ROUTES.DASHBOARD} className="flex shrink-0 items-center gap-2 md:hidden">
               <img src="/heftin-logo.png" alt="Heftin Academy" className="h-7 w-7 rounded-md border border-border bg-white object-cover" />
             </Link>
             <h1 className="truncate font-display text-base font-semibold text-foreground-strong">

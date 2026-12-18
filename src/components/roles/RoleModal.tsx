@@ -36,6 +36,7 @@ type RoleModalProps = {
   ceilingRights: CeilingModule[]
   orgId?: string
   readOnlyScopes?: boolean
+  hideAccessLevelSlider?: boolean
 }
 
 const ROLE_NAME_PATTERN = /^[a-z][a-z0-9_]*$/
@@ -48,10 +49,12 @@ export function RoleModal({
   ceilingRights,
   orgId,
   readOnlyScopes = false,
+  hideAccessLevelSlider = false,
 }: RoleModalProps) {
   const { access, rightsSet } = useAuth()
   const isSuperAdmin = Boolean(access.heftin_admin)
   const effectiveReadOnlyScopes = isSuperAdmin ? false : readOnlyScopes
+  const hideSlider = Boolean(hideAccessLevelSlider && isSuperAdmin)
   const [name, setName] = useState('')
   const [displayName, setDisplayName] = useState('')
   const [description, setDescription] = useState('')
@@ -784,7 +787,7 @@ export function RoleModal({
 
         <div className="rounded-card border border-border/80 bg-surface-elevated p-4 shadow-xs">
           <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-            <div>
+            <div className="min-w-0 flex-1">
               <h3 className="text-sm font-semibold text-foreground-strong">
                 Organization Ceiling Modules
               </h3>
@@ -795,13 +798,13 @@ export function RoleModal({
               </p>
             </div>
 
-            <div className="flex items-center gap-2">
+            <div className="flex shrink-0 items-center gap-2">
               <Button
                 type="button"
                 variant="outline"
                 size="sm"
                 onClick={handleSelectAll}
-                className="h-7 text-xs"
+                className="whitespace-nowrap px-3 text-xs"
               >
                 Select all
               </Button>
@@ -811,7 +814,7 @@ export function RoleModal({
                 variant="outline"
                 size="sm"
                 onClick={handleClearAll}
-                className="h-7 text-xs"
+                className="whitespace-nowrap px-3 text-xs"
               >
                 Clear all
               </Button>
@@ -911,7 +914,7 @@ export function RoleModal({
                               </div>
 
                               <p className="mt-0.5 text-[11px] text-muted">
-                                {module.code} · {module.kind}
+                                {module.code} {'\u00b7'} {module.kind}
                               </p>
                             </div>
 
@@ -988,7 +991,7 @@ export function RoleModal({
                                   >
                                     {hasLevels && (
                                       <option value="">
-                                        Standard access level (slider)
+                                        Standard access level
                                       </option>
                                     )}
                                     {parentCustomModules.map((cm) => (
@@ -1001,69 +1004,41 @@ export function RoleModal({
                                 </div>
                               )}
 
-                              {!selectedCustomId && selectedIndex >= 0 && (
-                                <div>
-                                  <div className="mb-2 flex items-center justify-between">
-                                    <label
-                                      htmlFor={`level-${module.code}`}
-                                      className="text-xs font-medium text-foreground"
-                                    >
-                                      Access Level
-                                    </label>
+                              {!hideSlider && !selectedCustomId && selectedIndex >= 0 && (
+                                <div className="flex flex-wrap items-center justify-between gap-2 rounded-control border border-border/70 bg-surface px-2.5 py-2">
+                                  <label
+                                    htmlFor={`level-${module.code}`}
+                                    className="text-xs font-medium text-foreground"
+                                  >
+                                    Access Level
+                                  </label>
 
+                                  {audienceLevels.length > 1 ? (
+                                    <select
+                                      id={`level-${module.code}`}
+                                      value={audienceLevels[selectedIndex].code}
+                                      disabled={isFeatureLockedForViewer}
+                                      onChange={(event) => {
+                                        if (event.target.value) {
+                                          handleLevelChange(
+                                            module.code,
+                                            event.target.value,
+                                          )
+                                        }
+                                      }}
+                                      aria-label={`${module.display_name} access level`}
+                                      className="h-8 rounded-control border border-border bg-card px-2.5 text-xs font-semibold text-primary disabled:cursor-not-allowed disabled:opacity-60"
+                                    >
+                                      {audienceLevels.map((level) => (
+                                        <option key={level.code} value={level.code}>
+                                          {level.display_name}
+                                        </option>
+                                      ))}
+                                    </select>
+                                  ) : (
                                     <span className="text-xs font-semibold text-primary">
                                       {audienceLevels[selectedIndex].display_name}
                                     </span>
-                                  </div>
-
-                                  {audienceLevels.length > 1 ? (
-                                    <>
-                                      <input
-                                        id={`level-${module.code}`}
-                                        type="range"
-                                        min={0}
-                                        max={audienceLevels.length - 1}
-                                        step={1}
-                                        value={selectedIndex}
-                                        disabled={isFeatureLockedForViewer}
-                                        onChange={(event) => {
-                                          const level =
-                                            audienceLevels[
-                                              Number(event.target.value)
-                                            ]
-
-                                          if (level) {
-                                            handleLevelChange(
-                                              module.code,
-                                              level.code,
-                                            )
-                                          }
-                                        }}
-                                        className="h-2 w-full cursor-pointer accent-primary disabled:cursor-not-allowed disabled:opacity-60"
-                                        aria-label={`${module.display_name} access level`}
-                                        aria-valuetext={
-                                          audienceLevels[selectedIndex].display_name
-                                        }
-                                      />
-
-                                      <div className="mt-1 flex justify-between gap-2">
-                                        {audienceLevels.map((level) => (
-                                          <span
-                                            key={level.code}
-                                            className="text-[10px] text-muted"
-                                          >
-                                            {level.display_name}
-                                          </span>
-                                        ))}
-                                      </div>
-                                    </>
-                                  ) : (
-                                    <p className="rounded-control border border-border/70 bg-surface px-2.5 py-1.5 text-[11px] text-muted">
-                                      Single access tier enabled for {audience} roles:{' '}
-                                      <strong className="text-foreground">
-                                        {audienceLevels[selectedIndex].display_name}
-                                      </strong>
-                                    </p>
                                   )}
                                 </div>
                               )}

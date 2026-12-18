@@ -1,6 +1,7 @@
 export const ACADEMY_ROUTES = {
   ADD_ACADEMY: '/add-academy',
   ACADEMY_ACCESS: '/academy-access',
+  RIGHTS_BUNDLES: '/rights-bundles',
   PLATFORM_ADMINS: '/platform-admins',
   QUOTAS: '/quotas',
   EXAMS: '/exams',

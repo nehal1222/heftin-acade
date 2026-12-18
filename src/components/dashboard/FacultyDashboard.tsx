@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent, type DragEvent, type FormEvent } from 'react'
 import { Link } from 'react-router-dom'
-import { Download, Eye, FileText, Plus, RefreshCw, Search, Trash2, Upload } from 'lucide-react'
+import { Download, Eye, FileText, Plus, Search, Trash2, Upload } from 'lucide-react'
 import { APP_ENV } from '@/lib/env'
 import { Alert } from '@/components/ui/Alert'
 import { AsyncState } from '@/components/ui/AsyncState'
@@ -24,6 +24,7 @@ import {
   WorkspaceHeader,
   WorkspaceTabs,
 } from '@/components/dashboard/DashboardPrimitives'
+import { QuestionBankPicker } from '@/components/exams/QuestionBankPicker'
 import { useAuth } from '@/contexts/useAuth'
 import { getApiState, type ApiStateKind } from '@/lib/api-state'
 import { getErrorMessage } from '@/lib/axios'
@@ -34,7 +35,23 @@ import {
   validatePrelimsExamInput,
   validateStudyMaterialInput,
 } from '@/lib/dashboard-view'
+import {
+  EXAM_DURATION_OPTIONS,
+  EXAM_MARKS_OPTIONS,
+  EXAM_PENALTY_OPTIONS,
+  EXAM_SUBJECT_OPTIONS,
+  PRELIMS_EXAM_PRESETS,
+} from '@/lib/exam-presets'
+import {
+  EXAM_NAME_FORMAT_HINT,
+  formatCountdown,
+  formatExamStartDateTime,
+  isFutureDateTime,
+  resolvePrelimsEffectiveStatus,
+  toDateTimeLocalValue,
+} from '@/lib/exam-timer'
 import { getCeilingTier, RIGHTS } from '@/lib/rights'
+import { type BankQuestion } from '@/services/academy-workspace.service'
 import { dashboardService } from '@/services/dashboard.service'
 import { formatFileSize, isPdfFile, materialService } from '@/services/material.service'
 import type {
@@ -70,10 +87,15 @@ export function FacultyDashboard() {
 const canViewMaterials = hasRight(RIGHTS.MATERIAL_VIEW) || canPublishTests
   const canViewBatches = hasRight(RIGHTS.BATCHES_VIEW)
 
+  const tenantOrgId = user?.organization?.id ?? 'heftin-academy-test-org'
+  const tenantOrgName =
+    user?.organization?.display_name || user?.organization?.name || 'Heftin Academy Test Organization'
+  const examOrgFilter = user?.access?.heftin_admin ? undefined : tenantOrgId
+
   const [tab, setTab] = useState<FacultyTab>('mains')
   const [data, setData] = useState<FacultyOverviewData | null>(null)
   const [prelimsExams, setPrelimsExams] = useState<PrelimsExam[]>(() =>
-    dashboardService.getPrelimsExams(),
+    dashboardService.getPrelimsExams(examOrgFilter),
   )
   const [materials, setMaterials] = useState<StudyMaterialItem[]>(() =>
     dashboardService.getStudyMaterials(),
@@ -100,13 +122,20 @@ const canViewMaterials = hasRight(RIGHTS.MATERIAL_VIEW) || canPublishTests
   // Prelims Builder modal
   const [examModalOpen, setExamModalOpen] = useState(false)
   const [editingExamId, setEditingExamId] = useState<string | null>(null)
+  const [examPreset, setExamPreset] = useState('')
   const [examTitle, setExamTitle] = useState('')
   const [examSubject, setExamSubject] = useState('')
+  const [examCustomSubjectMode, setExamCustomSubjectMode] = useState(false)
   const [examDuration, setExamDuration] = useState('15')
+  const [examCustomDurationMode, setExamCustomDurationMode] = useState(false)
   const [examMarks, setExamMarks] = useState('2')
+  const [examCustomMarksMode, setExamCustomMarksMode] = useState(false)
   const [examNegMark, setExamNegMark] = useState('0.66')
+  const [examCustomNegMode, setExamCustomNegMode] = useState(false)
+  const [examStartAt, setExamStartAt] = useState('')
   const [examStatus, setExamStatus] = useState<'available' | 'upcoming'>('available')
   const [examQuestions, setExamQuestions] = useState<PrelimsQuestion[]>([])
+  const [nowMs, setNowMs] = useState(() => Date.now())
   const [examErrors, setExamErrors] = useState<Record<string, string>>({})
 
   // Study Material modal
@@ -136,7 +165,7 @@ const canViewMaterials = hasRight(RIGHTS.MATERIAL_VIEW) || canPublishTests
         materialService.listMaterials().catch(() => dashboardService.getStudyMaterials()),
       ])
       setData(overview)
-      setPrelimsExams(dashboardService.getPrelimsExams())
+      setPrelimsExams(dashboardService.getPrelimsExams(examOrgFilter))
       setMaterials(loadedMaterials)
       setState('ready')
     } catch (err) {
@@ -146,7 +175,7 @@ const canViewMaterials = hasRight(RIGHTS.MATERIAL_VIEW) || canPublishTests
         setError(getErrorMessage(err, 'Failed to load faculty workspace.'))
       }
     }
-  }, [rights])
+  }, [rights, examOrgFilter])
 
   useEffect(() => {
     if (ceilingTier === 'empty') {
@@ -155,6 +184,20 @@ const canViewMaterials = hasRight(RIGHTS.MATERIAL_VIEW) || canPublishTests
     }
     void load()
   }, [ceilingTier, load])
+
+  useEffect(() => {
+    const hasPendingStart = prelimsExams.some(
+      (exam) =>
+        exam.startAt &&
+        exam.status !== 'completed' &&
+        new Date(exam.startAt).getTime() > nowMs,
+    )
+    if (!hasPendingStart) return
+    const timer = window.setInterval(() => {
+      setNowMs(Date.now())
+    }, 1000)
+    return () => window.clearInterval(timer)
+  }, [prelimsExams, nowMs])
 
   const submissions = useMemo(() => data?.submissions ?? [], [data?.submissions])
   const batches = useMemo(() => data?.batches ?? [], [data?.batches])
@@ -258,13 +301,51 @@ const canViewMaterials = hasRight(RIGHTS.MATERIAL_VIEW) || canPublishTests
     setNotice(`Evaluation saved for ${updated.studentName} (${updated.awardedMarks}/${updated.maxMarks}).`)
   }
 
+  const examSubjectOptions = useMemo(
+    () =>
+      Array.from(
+        new Set(
+          [
+            ...EXAM_SUBJECT_OPTIONS,
+            ...prelimsExams.map((e) => e.subject),
+            ...subjects.map((s) => (typeof s === 'string' ? s : s.display_name || s.code)),
+          ]
+            .map((s) => s.trim())
+            .filter(Boolean),
+        ),
+      ),
+    [prelimsExams, subjects],
+  )
+
+  function applyExamPreset(presetId: string) {
+    setExamPreset(presetId)
+    const preset = PRELIMS_EXAM_PRESETS.find((item) => item.id === presetId)
+    if (!preset) return
+    setExamTitle(preset.title)
+    setExamSubject(preset.subject)
+    setExamCustomSubjectMode(!examSubjectOptions.includes(preset.subject))
+    setExamDuration(preset.duration)
+    setExamCustomDurationMode(!EXAM_DURATION_OPTIONS.includes(Number(preset.duration)))
+    setExamMarks(preset.marks)
+    setExamCustomMarksMode(!EXAM_MARKS_OPTIONS.includes(Number(preset.marks)))
+    setExamNegMark(preset.negative)
+    setExamCustomNegMode(!EXAM_PENALTY_OPTIONS.includes(Number(preset.negative)))
+    setExamErrors({})
+  }
+
   function openNewExam() {
     setEditingExamId(null)
+    setExamPreset('')
     setExamTitle('')
     setExamSubject('General Studies I')
+    setExamCustomSubjectMode(false)
     setExamDuration('15')
+    setExamCustomDurationMode(false)
     setExamMarks('2')
+    setExamCustomMarksMode(false)
     setExamNegMark('0.66')
+    setExamCustomNegMode(false)
+    setExamStartAt('')
     setExamStatus('available')
     setExamQuestions([emptyQuestion('General Studies I')])
     setExamErrors({})
@@ -272,28 +353,76 @@ const canViewMaterials = hasRight(RIGHTS.MATERIAL_VIEW) || canPublishTests
   }
 
   function openEditExam(exam: PrelimsExam) {
+    const localStart = toDateTimeLocalValue(exam.startAt)
     setEditingExamId(exam.id)
+    setExamPreset('')
     setExamTitle(exam.title)
     setExamSubject(exam.subject)
+    setExamCustomSubjectMode(!examSubjectOptions.includes(exam.subject))
     setExamDuration(String(exam.durationMinutes))
+    setExamCustomDurationMode(!EXAM_DURATION_OPTIONS.includes(exam.durationMinutes))
     setExamMarks(String(exam.marksPerQuestion))
+    setExamCustomMarksMode(!EXAM_MARKS_OPTIONS.includes(exam.marksPerQuestion))
     setExamNegMark(String(exam.negativeMark))
-    setExamStatus(exam.status === 'upcoming' ? 'upcoming' : 'available')
+    setExamCustomNegMode(!EXAM_PENALTY_OPTIONS.includes(exam.negativeMark))
+    setExamStartAt(localStart)
+    setExamStatus(
+      isFutureDateTime(localStart)
+        ? 'upcoming'
+        : exam.status === 'upcoming'
+          ? 'upcoming'
+          : 'available',
+    )
     setExamQuestions(exam.questions.length > 0 ? exam.questions : [emptyQuestion(exam.subject)])
     setExamErrors({})
     setExamModalOpen(true)
   }
 
+  function handleExamStartAtChange(value: string) {
+    setExamStartAt(value)
+    if (isFutureDateTime(value)) {
+      setExamStatus('upcoming')
+    }
+  }
+
+  function handleAddBankQuestions(picked: BankQuestion[]) {
+    if (picked.length === 0) return
+    const imported: PrelimsQuestion[] = picked.map((item, idx) => ({
+      id: `q-${Date.now()}-${idx}-${Math.random().toString(36).slice(2, 6)}`,
+      subject: item.subject,
+      prompt: item.prompt,
+      options: item.options.length >= 2 ? [...item.options] : ['', '', '', ''],
+      correctIndex: item.correctIndex,
+      explanation: item.modelAnswer,
+    }))
+    setExamQuestions((prev) => {
+      const hasOnlyBlank =
+        prev.length === 1 &&
+        !prev[0].prompt.trim() &&
+        prev[0].options.every((opt) => !opt.trim())
+      return hasOnlyBlank ? imported : [...prev, ...imported]
+    })
+  }
+
   function handleSaveExam(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
+    const futureStart = isFutureDateTime(examStartAt)
+    const resolvedStatus: 'available' | 'upcoming' = futureStart ? 'upcoming' : examStatus
+    const startIso = examStartAt ? new Date(examStartAt).toISOString() : undefined
     const input = {
       title: examTitle,
       subject: examSubject,
       durationMinutes: Number(examDuration),
       marksPerQuestion: Number(examMarks),
       negativeMark: Number(examNegMark),
-      scheduledFor: examStatus === 'available' ? 'Open now' : 'Scheduled',
-      status: examStatus,
+      startAt: examStartAt || undefined,
+      scheduledFor:
+        futureStart && startIso
+          ? `Starts ${formatExamStartDateTime(startIso)}`
+          : resolvedStatus === 'available'
+            ? 'Open now'
+            : 'Scheduled',
+      status: resolvedStatus,
       questions: examQuestions,
     }
     const validationErrors = validatePrelimsExamInput(input)
@@ -304,12 +433,15 @@ const canViewMaterials = hasRight(RIGHTS.MATERIAL_VIEW) || canPublishTests
 
     const saved: PrelimsExam = {
       id: editingExamId ?? `prelims-${Date.now()}`,
+      orgId: tenantOrgId,
+      orgName: tenantOrgName,
       title: input.title.trim(),
       subject: input.subject.trim(),
       durationMinutes: input.durationMinutes,
       marksPerQuestion: input.marksPerQuestion,
       negativeMark: input.negativeMark,
       scheduledFor: input.scheduledFor,
+      startAt: startIso,
       status: input.status,
       questions: input.questions.map((q) => ({
         ...q,
@@ -320,7 +452,7 @@ const canViewMaterials = hasRight(RIGHTS.MATERIAL_VIEW) || canPublishTests
       })),
     }
 
-    setPrelimsExams(dashboardService.savePrelimsExam(saved))
+    setPrelimsExams(dashboardService.savePrelimsExam(saved, examOrgFilter))
     setExamModalOpen(false)
     setNotice(`Prelims exam "${saved.title}" saved and synced to learners.`)
   }
@@ -470,14 +602,10 @@ const canViewMaterials = hasRight(RIGHTS.MATERIAL_VIEW) || canPublishTests
           { label: 'Pending Mains', value: pendingCount },
           { label: 'Prelims papers', value: prelimsExams.length },
           { label: 'Study notes', value: materials.length },
-          { label: 'Active cohorts', value: canViewBatches ? activeBatches.length : '—' },
+          { label: 'Active cohorts', value: canViewBatches ? activeBatches.length : '\u2014' },
         ]}
         actions={
           <>
-            <Button variant="outline" size="sm" onClick={() => void load()}>
-              <RefreshCw size={14} className="mr-1.5" />
-              Refresh
-            </Button>
             {canEvaluate && (
               <Button variant="outline" size="sm" onClick={openNewSubmission}>
                 <Plus size={14} className="mr-1.5" />
@@ -576,7 +704,7 @@ const canViewMaterials = hasRight(RIGHTS.MATERIAL_VIEW) || canPublishTests
                               <p className="text-xs text-muted">{item.submittedAt}</p>
                             </TableCell>
                             <TableCell className="capitalize text-xs text-muted">
-                              {item.difficulty || '—'}
+                              {item.difficulty || '\u2014'}
                             </TableCell>
                             <TableCell>
                               <StatusPill tone={item.status === 'graded' ? 'active' : 'warning'}>
@@ -627,41 +755,60 @@ const canViewMaterials = hasRight(RIGHTS.MATERIAL_VIEW) || canPublishTests
                   </TableRow>
                 </TableHeader>
                 <TableBody>
-                  {prelimsExams.map((exam) => (
-                    <TableRow key={exam.id}>
-                      <TableCell>
-                        <p className="font-medium text-foreground-strong">{exam.title}</p>
-                        <p className="text-xs text-muted">{exam.subject}</p>
-                      </TableCell>
-                      <TableCell className="text-xs text-muted">
-                        {exam.durationMinutes} min · +{exam.marksPerQuestion} / −{exam.negativeMark}
-                      </TableCell>
-                      <TableCell className="tabular-nums text-xs">{exam.questions.length}</TableCell>
-                      <TableCell>
-                        <StatusPill tone={exam.status === 'upcoming' ? 'neutral' : 'active'}>
-                          {exam.status === 'upcoming' ? 'Scheduled' : 'Published'}
-                        </StatusPill>
-                      </TableCell>
-                      <TableCell className="text-right">
-                        <div className="flex justify-end gap-1.5">
-                          <Button variant="outline" size="sm" onClick={() => openEditExam(exam)}>
-                            Edit
-                          </Button>
-                          <Button
-                            variant="ghost"
-                            size="sm"
-                            aria-label={`Delete ${exam.title}`}
-                            onClick={() => {
-                              setPrelimsExams(dashboardService.deletePrelimsExam(exam.id))
-                              setNotice(`Removed exam "${exam.title}".`)
-                            }}
-                          >
-                            <Trash2 size={14} className="text-danger" />
-                          </Button>
-                        </div>
-                      </TableCell>
-                    </TableRow>
-                  ))}
+                  {prelimsExams.map((exam) => {
+                    const effectiveStatus = resolvePrelimsEffectiveStatus(exam, nowMs)
+                    const countdown = formatCountdown(exam.startAt, nowMs)
+                    const lockedByTimer = effectiveStatus === 'upcoming' && !countdown.hasStarted
+
+                    return (
+                      <TableRow key={exam.id}>
+                        <TableCell>
+                          <p className="font-medium text-foreground-strong">{exam.title}</p>
+                          <p className="text-xs text-muted">{exam.subject}</p>
+                        </TableCell>
+                        <TableCell className="text-xs text-muted">
+                          <p>
+                            {exam.durationMinutes} min {'\u00b7'} +{exam.marksPerQuestion} / {'\u2212'}{exam.negativeMark}
+                          </p>
+                          {exam.startAt && (
+                            <p
+                              className={`mt-0.5 text-[11px] font-medium ${
+                                lockedByTimer ? 'text-amber-700' : 'text-emerald-700'
+                              }`}
+                            >
+                              {lockedByTimer
+                                ? `${countdown.label} (${formatExamStartDateTime(exam.startAt)})`
+                                : `Started ${formatExamStartDateTime(exam.startAt)}`}
+                            </p>
+                          )}
+                        </TableCell>
+                        <TableCell className="tabular-nums text-xs">{exam.questions.length}</TableCell>
+                        <TableCell>
+                          <StatusPill tone={effectiveStatus === 'upcoming' ? 'neutral' : 'active'}>
+                            {effectiveStatus === 'upcoming' ? 'Scheduled' : 'Published'}
+                          </StatusPill>
+                        </TableCell>
+                        <TableCell className="text-right">
+                          <div className="flex justify-end gap-1.5">
+                            <Button variant="outline" size="sm" onClick={() => openEditExam(exam)}>
+                              Edit
+                            </Button>
+                            <Button
+                              variant="ghost"
+                              size="sm"
+                              aria-label={`Delete ${exam.title}`}
+                              onClick={() => {
+                                setPrelimsExams(dashboardService.deletePrelimsExam(exam.id, examOrgFilter))
+                                setNotice(`Removed exam "${exam.title}".`)
+                              }}
+                            >
+                              <Trash2 size={14} className="text-danger" />
+                            </Button>
+                          </div>
+                        </TableCell>
+                      </TableRow>
+                    )
+                  })}
                 </TableBody>
               </Table>
             </Card>
@@ -805,7 +952,7 @@ const canViewMaterials = hasRight(RIGHTS.MATERIAL_VIEW) || canPublishTests
                     id="m-paper"
                     value={paperTitle}
                     onChange={(e) => setPaperTitle(e.target.value)}
-                    placeholder="e.g. GS II — Polity Essay"
+                    placeholder="e.g. GS II \u2014 Polity Essay"
                     required
                   />
                 </FormField>
@@ -813,7 +960,7 @@ const canViewMaterials = hasRight(RIGHTS.MATERIAL_VIEW) || canPublishTests
             ) : (
               <div className="rounded-md border border-border bg-surface p-3">
                 <p className="text-xs font-medium text-muted">
-                  {activeSubmission.paperTitle} · {activeSubmission.batchName}
+                  {activeSubmission.paperTitle} {'\u00b7'} {activeSubmission.batchName}
                 </p>
                 <p className="mt-1.5 text-sm text-foreground">
                   {activeSubmission.answerSheetExcerpt}
@@ -860,7 +1007,7 @@ const canViewMaterials = hasRight(RIGHTS.MATERIAL_VIEW) || canPublishTests
               </FormField>
 
               <FormField
-                label={`Marks (0 – ${activeSubmission.maxMarks}) *`}
+                label={`Marks (0 \u2013 ${activeSubmission.maxMarks}) *`}
                 htmlFor="mains-marks"
                 error={mainsErrors.awardedMarks}
               >
@@ -905,28 +1052,230 @@ const canViewMaterials = hasRight(RIGHTS.MATERIAL_VIEW) || canPublishTests
       >
         <form onSubmit={handleSaveExam} className="space-y-4">
           {examErrors.questions && <Alert variant="error">{examErrors.questions}</Alert>}
-          <div className="grid gap-3 sm:grid-cols-2">
-            <FormField label="Exam title *" htmlFor="ex-title" error={examErrors.title}>
-              <Input id="ex-title" value={examTitle} onChange={(e) => setExamTitle(e.target.value)} required />
+
+          {!editingExamId && (
+            <FormField label="Exam template preset" htmlFor="ex-preset">
+              <Select
+                id="ex-preset"
+                value={examPreset}
+                onChange={(e) => applyExamPreset(e.target.value)}
+              >
+                <option value="">Custom exam configuration...</option>
+                {PRELIMS_EXAM_PRESETS.map((preset) => (
+                  <option key={preset.id} value={preset.id}>
+                    {preset.label} ({preset.duration} min, +{preset.marks} / -{preset.negative})
+                  </option>
+                ))}
+              </Select>
             </FormField>
-            <FormField label="Subject *" htmlFor="ex-subject" error={examErrors.subject}>
-              <Input id="ex-subject" value={examSubject} onChange={(e) => setExamSubject(e.target.value)} required />
+          )}
+
+          <div className="grid gap-3 sm:grid-cols-2">
+            <FormField
+              label="Exam title *"
+              htmlFor="ex-title"
+              error={examErrors.title}
+              hint={EXAM_NAME_FORMAT_HINT}
+            >
+              <Input
+                id="ex-title"
+                value={examTitle}
+                onChange={(e) => setExamTitle(e.target.value)}
+                placeholder="e.g. UPSC GS Paper I \u2014 Mock Test"
+                required
+              />
+            </FormField>
+            <FormField
+              label="Subject *"
+              htmlFor={examCustomSubjectMode ? 'ex-subject' : 'ex-subject-select'}
+              error={examErrors.subject}
+              hint={examCustomSubjectMode ? EXAM_NAME_FORMAT_HINT : undefined}
+            >
+              <div className="space-y-2">
+                <Select
+                  id="ex-subject-select"
+                  value={examCustomSubjectMode ? '__custom__' : examSubject}
+                  onChange={(e) => {
+                    if (e.target.value === '__custom__') {
+                      setExamCustomSubjectMode(true)
+                      setExamSubject('')
+                    } else {
+                      setExamCustomSubjectMode(false)
+                      setExamSubject(e.target.value)
+                    }
+                  }}
+                >
+                  {examSubjectOptions.map((opt) => (
+                    <option key={opt} value={opt}>
+                      {opt}
+                    </option>
+                  ))}
+                  <option value="__custom__">Custom subject...</option>
+                </Select>
+                {examCustomSubjectMode && (
+                  <Input
+                    id="ex-subject"
+                    value={examSubject}
+                    onChange={(e) => setExamSubject(e.target.value)}
+                    placeholder="Enter custom subject..."
+                    required
+                  />
+                )}
+              </div>
             </FormField>
           </div>
-          <div className="grid gap-3 sm:grid-cols-4">
-            <FormField label="Minutes *" htmlFor="ex-dur" error={examErrors.durationMinutes}>
-              <Input id="ex-dur" type="number" min={1} value={examDuration} onChange={(e) => setExamDuration(e.target.value)} required />
+          <div className="grid gap-3 sm:grid-cols-3">
+            <FormField label="Minutes *" htmlFor="ex-dur-select" error={examErrors.durationMinutes}>
+              <div className="space-y-2">
+                <Select
+                  id="ex-dur-select"
+                  value={examCustomDurationMode ? '__custom__' : String(Number(examDuration))}
+                  onChange={(e) => {
+                    if (e.target.value === '__custom__') {
+                      setExamCustomDurationMode(true)
+                    } else {
+                      setExamCustomDurationMode(false)
+                      setExamDuration(e.target.value)
+                    }
+                  }}
+                >
+                  {EXAM_DURATION_OPTIONS.map((m) => (
+                    <option key={m} value={String(m)}>
+                      {m} min
+                    </option>
+                  ))}
+                  <option value="__custom__">Custom...</option>
+                </Select>
+                {examCustomDurationMode && (
+                  <Input
+                    id="ex-dur"
+                    type="number"
+                    min={1}
+                    value={examDuration}
+                    onChange={(e) => setExamDuration(e.target.value)}
+                    required
+                  />
+                )}
+              </div>
             </FormField>
-            <FormField label="+ Marks *" htmlFor="ex-marks" error={examErrors.marksPerQuestion}>
-              <Input id="ex-marks" type="number" step="0.5" min={0.5} value={examMarks} onChange={(e) => setExamMarks(e.target.value)} required />
+            <FormField label="+ Marks *" htmlFor="ex-marks-select" error={examErrors.marksPerQuestion}>
+              <div className="space-y-2">
+                <Select
+                  id="ex-marks-select"
+                  value={examCustomMarksMode ? '__custom__' : String(Number(examMarks))}
+                  onChange={(e) => {
+                    if (e.target.value === '__custom__') {
+                      setExamCustomMarksMode(true)
+                    } else {
+                      setExamCustomMarksMode(false)
+                      setExamMarks(e.target.value)
+                    }
+                  }}
+                >
+                  {EXAM_MARKS_OPTIONS.map((m) => (
+                    <option key={m} value={String(m)}>
+                      +{m} marks
+                    </option>
+                  ))}
+                  <option value="__custom__">Custom...</option>
+                </Select>
+                {examCustomMarksMode && (
+                  <Input
+                    id="ex-marks"
+                    type="number"
+                    step="0.25"
+                    min={0.5}
+                    value={examMarks}
+                    onChange={(e) => setExamMarks(e.target.value)}
+                    required
+                  />
+                )}
+              </div>
             </FormField>
-            <FormField label="− Penalty" htmlFor="ex-neg" error={examErrors.negativeMark}>
-              <Input id="ex-neg" type="number" step="0.01" min={0} value={examNegMark} onChange={(e) => setExamNegMark(e.target.value)} required />
+            <FormField label="Penalty (- marks)" htmlFor="ex-neg-select" error={examErrors.negativeMark}>
+              <div className="space-y-2">
+                <Select
+                  id="ex-neg-select"
+                  value={examCustomNegMode ? '__custom__' : String(Number(examNegMark))}
+                  onChange={(e) => {
+                    if (e.target.value === '__custom__') {
+                      setExamCustomNegMode(true)
+                    } else {
+                      setExamCustomNegMode(false)
+                      setExamNegMark(e.target.value)
+                    }
+                  }}
+                >
+                  {EXAM_PENALTY_OPTIONS.map((p) => (
+                    <option key={p} value={String(p)}>
+                      {p === 0 ? '0 (No penalty)' : `-${p} marks`}
+                    </option>
+                  ))}
+                  <option value="__custom__">Custom...</option>
+                </Select>
+                {examCustomNegMode && (
+                  <Input
+                    id="ex-neg"
+                    type="number"
+                    step="0.01"
+                    min={0}
+                    value={examNegMark}
+                    onChange={(e) => setExamNegMark(e.target.value)}
+                    required
+                  />
+                )}
+              </div>
             </FormField>
-            <FormField label="Status" htmlFor="ex-status">
+          </div>
+
+          <div className="grid gap-3 sm:grid-cols-3">
+            <div className="sm:col-span-2">
+              <FormField
+                label="Exam start timer (optional)"
+                htmlFor="ex-start"
+                error={examErrors.startAt}
+                hint={
+                  examStartAt && isFutureDateTime(examStartAt)
+                    ? 'Future start timer set. Status automatically switches to Scheduled until start time.'
+                    : 'Optional start date & time. Future start times automatically set status to Scheduled.'
+                }
+              >
+                <div className="flex items-center gap-2">
+                  <Input
+                    id="ex-start"
+                    type="datetime-local"
+                    value={examStartAt}
+                    onChange={(e) => handleExamStartAtChange(e.target.value)}
+                  />
+                  {examStartAt && (
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      onClick={() => {
+                        setExamStartAt('')
+                        if (examStatus === 'upcoming') setExamStatus('available')
+                      }}
+                    >
+                      Clear
+                    </Button>
+                  )}
+                </div>
+              </FormField>
+            </div>
+            <FormField
+              label="Status"
+              htmlFor="ex-status"
+              hint={
+                isFutureDateTime(examStartAt)
+                  ? 'Locked to Scheduled by active start timer.'
+                  : undefined
+              }
+            >
               <Select
                 id="ex-status"
-                value={examStatus}
+                value={isFutureDateTime(examStartAt) ? 'upcoming' : examStatus}
+                disabled={isFutureDateTime(examStartAt)}
                 onChange={(e) => setExamStatus(e.target.value as 'available' | 'upcoming')}
               >
                 <option value="available">Published</option>
@@ -941,6 +1290,7 @@ const canViewMaterials = hasRight(RIGHTS.MATERIAL_VIEW) || canPublishTests
                 Questions ({examQuestions.length})
               </p>
               <Button
+                type="button"
                 variant="outline"
                 size="sm"
                 onClick={() => setExamQuestions((prev) => [...prev, emptyQuestion(examSubject)])}
@@ -949,6 +1299,14 @@ const canViewMaterials = hasRight(RIGHTS.MATERIAL_VIEW) || canPublishTests
                 Add question
               </Button>
             </div>
+
+            <QuestionBankPicker
+              questionType="prelims_mcq"
+              orgId={tenantOrgId}
+              isSuperAdmin={Boolean(user?.access?.heftin_admin)}
+              existingPrompts={examQuestions.map((q) => q.prompt)}
+              onAddQuestions={handleAddBankQuestions}
+            />
 
             {examQuestions.map((q, qIdx) => (
               <div key={q.id} className="space-y-2.5 rounded-md border border-border bg-surface p-3">

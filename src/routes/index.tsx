@@ -263,6 +263,9 @@ export function AppRouter() {
             element={
               <StaffOrAdminRoute>
                 <QuestionBankPage />
+              </StaffOrAdminRoute>
+            }
+          />
 
           <Route
             path={ACADEMY_ROUTES.PYQS}
@@ -270,9 +273,6 @@ export function AppRouter() {
               <PyqsAccessRoute>
                 <PyqsPage />
               </PyqsAccessRoute>
-            }
-          />
-              </StaffOrAdminRoute>
             }
           />
 
@@ -338,6 +338,11 @@ export function AppRouter() {
                 <QuotasPage />
               </PlatformAdminRoute>
             }
+          />
+
+          <Route
+            path={ACADEMY_ROUTES.RIGHTS_BUNDLES}
+            element={<Navigate to={`${ROUTES.CATALOG}?tab=bundles`} replace />}
           />
 
           <Route

@@ -29,8 +29,24 @@ import {
   TableRow,
 } from '@/components/ui/Table'
 import { StatusPill } from '@/components/dashboard/DashboardPrimitives'
+import { QuestionBankPicker } from '@/components/exams/QuestionBankPicker'
 import { useAuth } from '@/contexts/useAuth'
 import { APP_ENV } from '@/lib/env'
+import {
+  EXAM_DURATION_OPTIONS,
+  EXAM_SUBJECT_OPTIONS,
+  MAINS_PAPER_CODE_OPTIONS,
+} from '@/lib/exam-presets'
+import {
+  EXAM_NAME_FORMAT_HINT,
+  PAPER_CODE_FORMAT_HINT,
+  formatCountdown,
+  formatExamStartDateTime,
+  isFutureDateTime,
+  normalizePaperCode,
+  resolveMainsEffectiveStatus,
+  toDateTimeLocalValue,
+} from '@/lib/exam-timer'
 import {
   ALLOWED_ANSWER_SHEET_EXTENSIONS,
   calculateMainsTotalMarks,
@@ -40,7 +56,7 @@ import {
   validateAnswerSheetFile,
   validateMainsExamInput,
 } from '@/lib/mains-exam-utils'
-import { academyWorkspaceService } from '@/services/academy-workspace.service'
+import { academyWorkspaceService, type BankQuestion } from '@/services/academy-workspace.service'
 import { mainsExamService } from '@/services/mains-exam.service'
 import type {
   MainsExam,
@@ -66,10 +82,23 @@ function createBlankMainsQuestion(subject: string): MainsQuestion {
 type MainsExamWorkspaceProps = {
   canManage: boolean
   createTrigger?: number
+  selectedOrgId?: string
+  orgOptions?: Array<{ id: string; name: string }>
 }
 
-export function MainsExamWorkspace({ canManage, createTrigger = 0 }: MainsExamWorkspaceProps) {
+export function MainsExamWorkspace({
+  canManage,
+  createTrigger = 0,
+  selectedOrgId,
+  orgOptions = [],
+}: MainsExamWorkspaceProps) {
   const { user, access } = useAuth()
+  const isSuperAdmin = access.heftin_admin
+  const tenantOrgId = user?.organization?.id ?? 'heftin-academy-test-org'
+  const tenantOrgName =
+    user?.organization?.display_name || user?.organization?.name || 'Heftin Academy Test Organization'
+  const effectiveOrgFilter = isSuperAdmin ? (selectedOrgId ?? 'all') : tenantOrgId
+
   const [exams, setExams] = useState<MainsExam[]>([])
   const [submissions, setSubmissions] = useState<MainsSubmission[]>([])
   const [loading, setLoading] = useState(true)
@@ -81,17 +110,22 @@ export function MainsExamWorkspace({ canManage, createTrigger = 0 }: MainsExamWo
   // Staff Authoring Modal State
   const [editorOpen, setEditorOpen] = useState(false)
   const [editingExamId, setEditingExamId] = useState<string | null>(null)
+  const [examOrgId, setExamOrgId] = useState(tenantOrgId)
   const [title, setTitle] = useState('')
   const [paperCode, setPaperCode] = useState('GS-II')
-  const [subject, setSubject] = useState('General Studies')
+  const [customPaperCodeMode, setCustomPaperCodeMode] = useState(false)
+  const [subject, setSubject] = useState('Governance & Polity')
+  const [customSubjectMode, setCustomSubjectMode] = useState(false)
   const [durationMinutes, setDurationMinutes] = useState('90')
+  const [customDurationMode, setCustomDurationMode] = useState(false)
+  const [startAt, setStartAt] = useState('')
   const [dueDate, setDueDate] = useState('2026-12-31')
   const [status, setStatus] = useState<MainsExamStatus>('published')
   const [instructions, setInstructions] = useState(
     'Write on A4/UPSC-margin sheets, number each question clearly, and upload a single PDF or clear page photos.',
   )
   const [questions, setQuestions] = useState<MainsQuestion[]>([])
-  const [bankSelectId, setBankSelectId] = useState('')
+  const [nowMs, setNowMs] = useState(() => Date.now())
   const [formErrors, setFormErrors] = useState<Record<string, string>>({})
   const [savingExam, setSavingExam] = useState(false)
 
@@ -114,8 +148,27 @@ export function MainsExamWorkspace({ canManage, createTrigger = 0 }: MainsExamWo
   const [savingEval, setSavingEval] = useState(false)
 
   const descriptiveBank = useMemo(
-    () => academyWorkspaceService.listQuestions().filter((q) => q.type === 'mains_descriptive'),
-    [],
+    () =>
+      academyWorkspaceService
+        .listQuestions(isSuperAdmin ? examOrgId : tenantOrgId)
+        .filter((q) => q.type === 'mains_descriptive'),
+    [isSuperAdmin, examOrgId, tenantOrgId],
+  )
+
+  const subjectOptions = useMemo(
+    () =>
+      Array.from(
+        new Set(
+          [
+            ...EXAM_SUBJECT_OPTIONS,
+            ...exams.map((e) => e.subject),
+            ...descriptiveBank.map((q) => q.subject),
+          ]
+            .map((s) => s.trim())
+            .filter(Boolean),
+        ),
+      ),
+    [exams, descriptiveBank],
   )
 
   useEffect(() => {
@@ -124,8 +177,8 @@ export function MainsExamWorkspace({ canManage, createTrigger = 0 }: MainsExamWo
       setLoading(true)
       try {
         const [loadedExams, loadedSubs] = await Promise.all([
-          mainsExamService.listExams(),
-          mainsExamService.listSubmissions(),
+          mainsExamService.listExams(effectiveOrgFilter),
+          mainsExamService.listSubmissions(undefined, effectiveOrgFilter),
         ])
         if (!active) return
         setExams(loadedExams)
@@ -141,7 +194,26 @@ export function MainsExamWorkspace({ canManage, createTrigger = 0 }: MainsExamWo
     return () => {
       active = false
     }
-  }, [])
+  }, [effectiveOrgFilter])
+
+  useEffect(() => {
+    const hasPendingStart = exams.some(
+      (exam) =>
+        exam.startAt &&
+        exam.status !== 'closed' &&
+        new Date(exam.startAt).getTime() > nowMs,
+    )
+    const activePending = Boolean(
+      activeStudentExam?.startAt &&
+        activeStudentExam.status !== 'closed' &&
+        new Date(activeStudentExam.startAt).getTime() > nowMs,
+    )
+    if (!hasPendingStart && !activePending) return
+    const timer = window.setInterval(() => {
+      setNowMs(Date.now())
+    }, 1000)
+    return () => window.clearInterval(timer)
+  }, [exams, activeStudentExam, nowMs])
 
   useEffect(() => {
     if (createTrigger > 0 && canManage) {
@@ -153,7 +225,8 @@ export function MainsExamWorkspace({ canManage, createTrigger = 0 }: MainsExamWo
   const filteredExams = useMemo(() => {
     const q = search.trim().toLowerCase()
     return exams.filter((exam) => {
-      const matchesStatus = statusFilter === 'all' || exam.status === statusFilter
+      const effectiveStatus = resolveMainsEffectiveStatus(exam, nowMs)
+      const matchesStatus = statusFilter === 'all' || effectiveStatus === statusFilter
       const matchesQuery =
         !q ||
         exam.title.toLowerCase().includes(q) ||
@@ -161,7 +234,7 @@ export function MainsExamWorkspace({ canManage, createTrigger = 0 }: MainsExamWo
         exam.subject.toLowerCase().includes(q)
       return matchesStatus && matchesQuery
     })
-  }, [exams, search, statusFilter])
+  }, [exams, search, statusFilter, nowMs])
 
   function getExamSubmissions(examId: string) {
     return submissions.filter((sub) => sub.examId === examId)
@@ -177,61 +250,84 @@ export function MainsExamWorkspace({ canManage, createTrigger = 0 }: MainsExamWo
 
   function openCreateModal() {
     setEditingExamId(null)
+    setExamOrgId(
+      isSuperAdmin && effectiveOrgFilter !== 'all' ? effectiveOrgFilter : tenantOrgId,
+    )
     setTitle('')
     setPaperCode('GS-II')
+    setCustomPaperCodeMode(false)
     setSubject('Governance & Polity')
+    setCustomSubjectMode(false)
     setDurationMinutes('90')
+    setCustomDurationMode(false)
+    setStartAt('')
     setDueDate('2026-12-31')
     setStatus('published')
     setInstructions(
       'Write answers on A4/UPSC-margin sheets, number every question clearly, and upload a scanned PDF or page images.',
     )
     setQuestions([createBlankMainsQuestion('Governance & Polity')])
-    setBankSelectId('')
     setFormErrors({})
     setEditorOpen(true)
   }
 
   function openEditModal(exam: MainsExam) {
+    const localStart = toDateTimeLocalValue(exam.startAt)
     setEditingExamId(exam.id)
+    setExamOrgId(exam.orgId || tenantOrgId)
     setTitle(exam.title)
     setPaperCode(exam.paperCode)
+    setCustomPaperCodeMode(!MAINS_PAPER_CODE_OPTIONS.includes(exam.paperCode))
     setSubject(exam.subject)
+    setCustomSubjectMode(!subjectOptions.includes(exam.subject))
     setDurationMinutes(String(exam.durationMinutes))
+    setCustomDurationMode(!EXAM_DURATION_OPTIONS.includes(exam.durationMinutes))
+    setStartAt(localStart)
     setDueDate(exam.dueDate)
-    setStatus(exam.status)
+    setStatus(isFutureDateTime(localStart) ? 'scheduled' : exam.status)
     setInstructions(exam.instructions)
     setQuestions(
       exam.questions.length > 0 ? exam.questions : [createBlankMainsQuestion(exam.subject)],
     )
-    setBankSelectId('')
     setFormErrors({})
     setEditorOpen(true)
   }
 
-  function importDescriptiveFromBank() {
-    if (!bankSelectId) return
-    const item = descriptiveBank.find((q) => q.id === bankSelectId)
-    if (!item) return
-    const imported: MainsQuestion = {
-      id: `mq-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+  function handleStartAtChange(value: string) {
+    setStartAt(value)
+    if (isFutureDateTime(value)) {
+      setStatus('scheduled')
+    }
+  }
+
+  function handleAddBankQuestions(picked: BankQuestion[]) {
+    if (picked.length === 0) return
+    const imported: MainsQuestion[] = picked.map((item, idx) => ({
+      id: `mq-${Date.now()}-${idx}-${Math.random().toString(36).slice(2, 6)}`,
       subject: item.subject,
       prompt: item.prompt,
       maxMarks: item.marks || 15,
       wordLimit: item.marks >= 15 ? 250 : 150,
       modelPoints: item.modelAnswer,
-    }
-    setQuestions((prev) => [...prev, imported])
-    setBankSelectId('')
+    }))
+    setQuestions((prev) => {
+      const hasOnlyBlank = prev.length === 1 && !prev[0].prompt.trim()
+      return hasOnlyBlank ? imported : [...prev, ...imported]
+    })
   }
 
   async function handleSaveExam(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
+    const normalizedCode = normalizePaperCode(paperCode)
+    const futureStart = isFutureDateTime(startAt)
+    const resolvedStatus: MainsExamStatus = futureStart ? 'scheduled' : status
     const payload = {
       title,
-      paperCode,
+      paperCode: normalizedCode,
       subject,
       durationMinutes: Number(durationMinutes),
+      startAt: startAt || undefined,
+      dueDate,
       questions,
     }
     const validation = validateMainsExamInput(payload)
@@ -243,15 +339,21 @@ export function MainsExamWorkspace({ canManage, createTrigger = 0 }: MainsExamWo
     setSavingExam(true)
     setFormErrors({})
     try {
+      const targetOrgId = isSuperAdmin ? examOrgId : tenantOrgId
+      const targetOrgName =
+        orgOptions.find((opt) => opt.id === targetOrgId)?.name || tenantOrgName
       const saved = await mainsExamService.saveExam({
         id: editingExamId ?? `mains-${Date.now()}`,
+        orgId: targetOrgId,
+        orgName: targetOrgName,
         title: title.trim(),
-        paperCode: paperCode.trim().toUpperCase(),
+        paperCode: normalizedCode,
         subject: subject.trim(),
         durationMinutes: Number(durationMinutes),
+        startAt: startAt ? new Date(startAt).toISOString() : undefined,
         dueDate,
         instructions: instructions.trim(),
-        status,
+        status: resolvedStatus,
         questions: questions.map((q) => ({
           ...q,
           prompt: q.prompt.trim(),
@@ -268,7 +370,7 @@ export function MainsExamWorkspace({ canManage, createTrigger = 0 }: MainsExamWo
         actor: user?.full_name || 'Staff',
         role: user?.role?.display_name || (access.heftin_admin ? 'Super Admin' : 'Staff'),
         action: editingExamId ? 'Updated Mains paper' : 'Published Mains paper',
-        target: `${saved.paperCode} · ${saved.title}`,
+        target: `${saved.paperCode} \u00b7 ${saved.title}`,
         category: 'exams',
       })
       setEditorOpen(false)
@@ -345,6 +447,8 @@ export function MainsExamWorkspace({ canManage, createTrigger = 0 }: MainsExamWo
     try {
       const submission = await mainsExamService.submitAnswerSheets({
         examId: activeStudentExam.id,
+        orgId: activeStudentExam.orgId ?? tenantOrgId,
+        orgName: activeStudentExam.orgName ?? tenantOrgName,
         studentId: user.id,
         studentName: user.full_name || user.email,
         studentEmail: user.email,
@@ -523,6 +627,9 @@ export function MainsExamWorkspace({ canManage, createTrigger = 0 }: MainsExamWo
                 const examSubs = getExamSubmissions(exam.id)
                 const pendingCount = examSubs.filter((s) => s.status !== 'evaluated').length
                 const mySub = getMySubmission(exam.id)
+                const effectiveStatus = resolveMainsEffectiveStatus(exam, nowMs)
+                const countdown = formatCountdown(exam.startAt, nowMs)
+                const lockedByTimer = effectiveStatus === 'scheduled' && !countdown.hasStarted
 
                 return (
                   <TableRow key={exam.id}>
@@ -533,16 +640,32 @@ export function MainsExamWorkspace({ canManage, createTrigger = 0 }: MainsExamWo
                         </span>
                         <p className="font-medium text-foreground-strong">{exam.title}</p>
                       </div>
-                      <p className="mt-0.5 text-xs text-muted">{exam.subject}</p>
+                      <p className="mt-0.5 text-xs text-muted">
+                        {exam.subject}
+                        {isSuperAdmin && effectiveOrgFilter === 'all' && exam.orgName
+                          ? ` \u00b7 ${exam.orgName}`
+                          : ''}
+                      </p>
                     </TableCell>
                     <TableCell className="text-xs text-muted">
                       <p className="font-medium text-foreground">
-                        {exam.questions.length} Qs · {exam.totalMarks} marks · {exam.durationMinutes} min
+                        {exam.questions.length} Qs {'\u00b7'} {exam.totalMarks} marks {'\u00b7'} {exam.durationMinutes} min
                       </p>
                       <p className="mt-0.5 flex items-center gap-1 text-[11px]">
                         <Clock size={11} aria-hidden="true" />
                         Due {exam.dueDate}
                       </p>
+                      {exam.startAt && (
+                        <p
+                          className={`mt-0.5 text-[11px] font-medium ${
+                            lockedByTimer ? 'text-amber-700' : 'text-emerald-700'
+                          }`}
+                        >
+                          {lockedByTimer
+                            ? `${countdown.label} (${formatExamStartDateTime(exam.startAt)})`
+                            : `Opened ${formatExamStartDateTime(exam.startAt)}`}
+                        </p>
+                      )}
                     </TableCell>
                     <TableCell className="text-xs">
                       {canManage ? (
@@ -558,13 +681,13 @@ export function MainsExamWorkspace({ canManage, createTrigger = 0 }: MainsExamWo
                         mySub.status === 'evaluated' ? (
                           <div className="space-y-0.5">
                             <StatusPill tone="active">
-                              Evaluated · {mySub.totalScore}/{exam.totalMarks}
+                              Evaluated {'\u00b7'} {mySub.totalScore}/{exam.totalMarks}
                             </StatusPill>
                             <p className="text-[11px] text-muted">{mySub.files.length} file(s)</p>
                           </div>
                         ) : (
                           <div className="space-y-0.5">
-                            <StatusPill tone="warning">Submitted · Under review</StatusPill>
+                            <StatusPill tone="warning">Submitted {'\u00b7'} Under review</StatusPill>
                             <p className="text-[11px] text-muted">{mySub.files.length} file(s)</p>
                           </div>
                         )
@@ -575,14 +698,14 @@ export function MainsExamWorkspace({ canManage, createTrigger = 0 }: MainsExamWo
                     <TableCell>
                       <StatusPill
                         tone={
-                          exam.status === 'published'
+                          effectiveStatus === 'published'
                             ? 'active'
-                            : exam.status === 'scheduled'
+                            : effectiveStatus === 'scheduled'
                               ? 'warning'
                               : 'neutral'
                         }
                       >
-                        {exam.status}
+                        {effectiveStatus}
                       </StatusPill>
                     </TableCell>
                     <TableCell className="text-right">
@@ -608,13 +731,20 @@ export function MainsExamWorkspace({ canManage, createTrigger = 0 }: MainsExamWo
                           </Button>
                         </div>
                       ) : (
-                        <Button size="sm" onClick={() => openStudentAttempt(exam)}>
+                        <Button
+                          size="sm"
+                          variant={lockedByTimer && !mySub ? 'outline' : 'primary'}
+                          disabled={lockedByTimer && !mySub}
+                          onClick={() => openStudentAttempt(exam)}
+                        >
                           <FileUp size={13} className="mr-1.5" />
                           {mySub?.status === 'evaluated'
                             ? 'View Scorecard'
                             : mySub
                               ? 'View / Re-upload'
-                              : 'Attempt & Upload'}
+                              : lockedByTimer
+                                ? countdown.label || 'Scheduled'
+                                : 'Attempt & Upload'}
                         </Button>
                       )}
                     </TableCell>
@@ -636,9 +766,30 @@ export function MainsExamWorkspace({ canManage, createTrigger = 0 }: MainsExamWo
         <form onSubmit={(e) => void handleSaveExam(e)} className="space-y-6">
           {formErrors.questions && <Alert variant="error">{formErrors.questions}</Alert>}
 
+          {isSuperAdmin && orgOptions.length > 0 && (
+            <FormField label="Organisation *" htmlFor="mains-org">
+              <Select
+                id="mains-org"
+                value={examOrgId}
+                onChange={(e) => setExamOrgId(e.target.value)}
+              >
+                {orgOptions.map((opt) => (
+                  <option key={opt.id} value={opt.id}>
+                    {opt.name}
+                  </option>
+                ))}
+              </Select>
+            </FormField>
+          )}
+
           <div className="grid gap-4 sm:grid-cols-3">
             <div className="sm:col-span-2">
-              <FormField label="Paper title *" htmlFor="mains-title" error={formErrors.title}>
+              <FormField
+                label="Paper title *"
+                htmlFor="mains-title"
+                error={formErrors.title}
+                hint={EXAM_NAME_FORMAT_HINT}
+              >
                 <Input
                   id="mains-title"
                   placeholder="e.g. UPSC Mains GS Paper II Full Length Test"
@@ -648,39 +799,121 @@ export function MainsExamWorkspace({ canManage, createTrigger = 0 }: MainsExamWo
                 />
               </FormField>
             </div>
-            <FormField label="Paper code *" htmlFor="mains-code" error={formErrors.paperCode}>
-              <Input
-                id="mains-code"
-                placeholder="GS-II"
-                value={paperCode}
-                onChange={(e) => setPaperCode(e.target.value)}
-                required
-              />
+            <FormField
+              label="Paper code *"
+              htmlFor={customPaperCodeMode ? 'mains-code' : 'mains-code-select'}
+              error={formErrors.paperCode}
+              hint={customPaperCodeMode ? PAPER_CODE_FORMAT_HINT : undefined}
+            >
+              <div className="space-y-2">
+                <Select
+                  id="mains-code-select"
+                  value={customPaperCodeMode ? '__custom__' : paperCode}
+                  onChange={(e) => {
+                    if (e.target.value === '__custom__') {
+                      setCustomPaperCodeMode(true)
+                      setPaperCode('')
+                    } else {
+                      setCustomPaperCodeMode(false)
+                      setPaperCode(e.target.value)
+                    }
+                  }}
+                >
+                  {MAINS_PAPER_CODE_OPTIONS.map((code) => (
+                    <option key={code} value={code}>
+                      {code}
+                    </option>
+                  ))}
+                  <option value="__custom__">Custom code...</option>
+                </Select>
+                {customPaperCodeMode && (
+                  <Input
+                    id="mains-code"
+                    placeholder="GS-II"
+                    value={paperCode}
+                    onChange={(e) => setPaperCode(e.target.value.toUpperCase())}
+                    required
+                  />
+                )}
+              </div>
             </FormField>
           </div>
 
-          <div className="grid gap-4 sm:grid-cols-4">
-            <FormField label="Subject *" htmlFor="mains-subj" error={formErrors.subject}>
-              <Input
-                id="mains-subj"
-                value={subject}
-                onChange={(e) => setSubject(e.target.value)}
-                required
-              />
+          <div className="grid gap-4 sm:grid-cols-3">
+            <FormField
+              label="Subject *"
+              htmlFor={customSubjectMode ? 'mains-subj' : 'mains-subj-select'}
+              error={formErrors.subject}
+              hint={customSubjectMode ? EXAM_NAME_FORMAT_HINT : undefined}
+            >
+              <div className="space-y-2">
+                <Select
+                  id="mains-subj-select"
+                  value={customSubjectMode ? '__custom__' : subject}
+                  onChange={(e) => {
+                    if (e.target.value === '__custom__') {
+                      setCustomSubjectMode(true)
+                      setSubject('')
+                    } else {
+                      setCustomSubjectMode(false)
+                      setSubject(e.target.value)
+                    }
+                  }}
+                >
+                  {subjectOptions.map((opt) => (
+                    <option key={opt} value={opt}>
+                      {opt}
+                    </option>
+                  ))}
+                  <option value="__custom__">Custom subject...</option>
+                </Select>
+                {customSubjectMode && (
+                  <Input
+                    id="mains-subj"
+                    value={subject}
+                    onChange={(e) => setSubject(e.target.value)}
+                    placeholder="Enter custom subject..."
+                    required
+                  />
+                )}
+              </div>
             </FormField>
             <FormField
               label="Duration (min) *"
-              htmlFor="mains-dur"
+              htmlFor={customDurationMode ? 'mains-dur' : 'mains-dur-select'}
               error={formErrors.durationMinutes}
             >
-              <Input
-                id="mains-dur"
-                type="number"
-                min={15}
-                value={durationMinutes}
-                onChange={(e) => setDurationMinutes(e.target.value)}
-                required
-              />
+              <div className="space-y-2">
+                <Select
+                  id="mains-dur-select"
+                  value={customDurationMode ? '__custom__' : String(Number(durationMinutes))}
+                  onChange={(e) => {
+                    if (e.target.value === '__custom__') {
+                      setCustomDurationMode(true)
+                    } else {
+                      setCustomDurationMode(false)
+                      setDurationMinutes(e.target.value)
+                    }
+                  }}
+                >
+                  {EXAM_DURATION_OPTIONS.map((m) => (
+                    <option key={m} value={String(m)}>
+                      {m} min
+                    </option>
+                  ))}
+                  <option value="__custom__">Custom...</option>
+                </Select>
+                {customDurationMode && (
+                  <Input
+                    id="mains-dur"
+                    type="number"
+                    min={15}
+                    value={durationMinutes}
+                    onChange={(e) => setDurationMinutes(e.target.value)}
+                    required
+                  />
+                )}
+              </div>
             </FormField>
             <FormField label="Submission deadline" htmlFor="mains-due">
               <Input
@@ -690,10 +923,56 @@ export function MainsExamWorkspace({ canManage, createTrigger = 0 }: MainsExamWo
                 onChange={(e) => setDueDate(e.target.value)}
               />
             </FormField>
-            <FormField label="Status" htmlFor="mains-status">
+          </div>
+
+          <div className="grid gap-4 sm:grid-cols-3">
+            <div className="sm:col-span-2">
+              <FormField
+                label="Paper start timer (optional)"
+                htmlFor="mains-start"
+                error={formErrors.startAt}
+                hint={
+                  startAt && isFutureDateTime(startAt)
+                    ? 'Future start timer set. Status automatically switches to Scheduled until start time.'
+                    : 'Optional start date & time. Future start times automatically set status to Scheduled.'
+                }
+              >
+                <div className="flex items-center gap-2">
+                  <Input
+                    id="mains-start"
+                    type="datetime-local"
+                    value={startAt}
+                    onChange={(e) => handleStartAtChange(e.target.value)}
+                  />
+                  {startAt && (
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      onClick={() => {
+                        setStartAt('')
+                        if (status === 'scheduled') setStatus('published')
+                      }}
+                    >
+                      Clear
+                    </Button>
+                  )}
+                </div>
+              </FormField>
+            </div>
+            <FormField
+              label="Status"
+              htmlFor="mains-status"
+              hint={
+                isFutureDateTime(startAt)
+                  ? 'Locked to Scheduled by active start timer.'
+                  : undefined
+              }
+            >
               <Select
                 id="mains-status"
-                value={status}
+                value={isFutureDateTime(startAt) ? 'scheduled' : status}
+                disabled={isFutureDateTime(startAt)}
                 onChange={(e) => setStatus(e.target.value as MainsExamStatus)}
               >
                 <option value="published">Published</option>
@@ -716,46 +995,26 @@ export function MainsExamWorkspace({ canManage, createTrigger = 0 }: MainsExamWo
           <div className="space-y-4 border-t border-border pt-5">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <span className="text-xs font-semibold text-foreground-strong">
-                Subjective Questions ({questions.length}) · Total {draftTotalMarks} marks
+                Subjective Questions ({questions.length}) {'\u00b7'} Total {draftTotalMarks} marks
               </span>
-              <div className="flex flex-wrap items-center gap-2.5">
-                {descriptiveBank.length > 0 && (
-                  <div className="flex items-center gap-2">
-                    <Select
-                      aria-label="Import descriptive question from bank"
-                      value={bankSelectId}
-                      onChange={(e) => setBankSelectId(e.target.value)}
-                      className="h-8 w-56 text-xs"
-                    >
-                      <option value="">Import from Question Bank...</option>
-                      {descriptiveBank.map((q) => (
-                        <option key={q.id} value={q.id}>
-                          {q.subject}: {q.prompt.slice(0, 40)}
-                        </option>
-                      ))}
-                    </Select>
-                    <Button
-                      type="button"
-                      variant="outline"
-                      size="sm"
-                      disabled={!bankSelectId}
-                      onClick={importDescriptiveFromBank}
-                    >
-                      Add
-                    </Button>
-                  </div>
-                )}
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  onClick={() => setQuestions((prev) => [...prev, createBlankMainsQuestion(subject)])}
-                >
-                  <Plus size={13} className="mr-1" />
-                  Add question
-                </Button>
-              </div>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => setQuestions((prev) => [...prev, createBlankMainsQuestion(subject)])}
+              >
+                <Plus size={13} className="mr-1" />
+                Add question
+              </Button>
             </div>
+
+            <QuestionBankPicker
+              questionType="mains_descriptive"
+              orgId={isSuperAdmin ? examOrgId : tenantOrgId}
+              isSuperAdmin={isSuperAdmin}
+              existingPrompts={questions.map((q) => q.prompt)}
+              onAddQuestions={handleAddBankQuestions}
+            />
 
             {questions.map((q, index) => (
               <div key={q.id} className="space-y-4 rounded-lg border border-border bg-surface p-5">
@@ -866,7 +1125,7 @@ export function MainsExamWorkspace({ canManage, createTrigger = 0 }: MainsExamWo
         onClose={() => setActiveStudentExam(null)}
         title={
           activeStudentExam
-            ? `${activeStudentExam.paperCode} · ${activeStudentExam.title}`
+            ? `${activeStudentExam.paperCode} \u00b7 ${activeStudentExam.title}`
             : 'Mains Paper'
         }
         className="max-w-3xl"
@@ -877,8 +1136,8 @@ export function MainsExamWorkspace({ canManage, createTrigger = 0 }: MainsExamWo
               <div className="space-y-1">
                 <p className="font-semibold text-foreground-strong">{activeStudentExam.subject}</p>
                 <p className="text-muted">
-                  {activeStudentExam.questions.length} Questions · {activeStudentExam.totalMarks}{' '}
-                  Marks · {activeStudentExam.durationMinutes} min · Due {activeStudentExam.dueDate}
+                  {activeStudentExam.questions.length} Questions {'\u00b7'} {activeStudentExam.totalMarks}{' '}
+                  Marks {'\u00b7'} {activeStudentExam.durationMinutes} min {'\u00b7'} Due {activeStudentExam.dueDate}
                 </p>
               </div>
               {activeStudentSub && (
@@ -936,7 +1195,7 @@ export function MainsExamWorkspace({ canManage, createTrigger = 0 }: MainsExamWo
                         Q{idx + 1}. {q.subject}
                       </span>
                       <span className="text-muted">
-                        {q.wordLimit} words · {q.maxMarks} marks
+                        {q.wordLimit} words {'\u00b7'} {q.maxMarks} marks
                         {awarded !== undefined && (
                           <strong className="ml-2 text-emerald-700">
                             Awarded: {awarded}/{q.maxMarks}
@@ -1023,8 +1282,8 @@ export function MainsExamWorkspace({ canManage, createTrigger = 0 }: MainsExamWo
                     Drag & drop your scanned PDF or page images here
                   </p>
                   <p className="mt-1.5 text-xs text-muted">
-                    Accepted: {ALLOWED_ANSWER_SHEET_EXTENSIONS.join(', ')} · Max {APP_ENV.maxUploadMb}{' '}
-                    MB per file · Up to {MAX_ANSWER_SHEET_FILES} files
+                    Accepted: {ALLOWED_ANSWER_SHEET_EXTENSIONS.join(', ')} {'\u00b7'} Max {APP_ENV.maxUploadMb}{' '}
+                    MB per file {'\u00b7'} Up to {MAX_ANSWER_SHEET_FILES} files
                   </p>
                   <input
                     ref={fileInputRef}
@@ -1138,7 +1397,7 @@ export function MainsExamWorkspace({ canManage, createTrigger = 0 }: MainsExamWo
       <Dialog
         open={Boolean(evalExam)}
         onClose={() => setEvalExam(null)}
-        title={evalExam ? `Evaluate Submissions · ${evalExam.paperCode}` : 'Evaluate Submissions'}
+        title={evalExam ? `Evaluate Submissions \u00b7 ${evalExam.paperCode}` : 'Evaluate Submissions'}
         className="max-w-4xl"
       >
         {evalExam && (
@@ -1179,7 +1438,7 @@ export function MainsExamWorkspace({ canManage, createTrigger = 0 }: MainsExamWo
                         </div>
                         <p className="mt-1 truncate text-[11px] text-muted">{sub.studentEmail}</p>
                         <p className="mt-1.5 text-[11px] text-muted">
-                          {sub.files.length} file(s) ·{' '}
+                          {sub.files.length} file(s) {'\u00b7'}{' '}
                           {new Date(sub.submittedAt).toLocaleDateString()}
                         </p>
                       </button>
@@ -1239,7 +1498,7 @@ export function MainsExamWorkspace({ canManage, createTrigger = 0 }: MainsExamWo
                                 )}
                               </div>
                               <p className="text-[11px] text-muted">
-                                {file.mimeType} · {formatFileSize(file.sizeBytes)}
+                                {file.mimeType} {'\u00b7'} {formatFileSize(file.sizeBytes)}
                               </p>
                               {file.previewUrl && file.mimeType.startsWith('image/') && (
                                 <img

@@ -1,11 +1,12 @@
 
 import { useState, useEffect, useMemo, useCallback } from 'react'
-import { Plus, Search, RefreshCw, AlertTriangle, X, Lock } from 'lucide-react'
+import { Plus, Search, AlertTriangle, Lock } from 'lucide-react'
 import { AppLayout } from '@/layouts/AppLayout'
 import { Button } from '@/components/ui/Button'
 import { Input } from '@/components/ui/Input'
 import { Alert } from '@/components/ui/Alert'
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog'
+import { Dialog } from '@/components/ui/Dialog'
 import { Spinner } from '@/components/ui/Spinner'
 import { RolesTable } from '@/components/roles/RolesTable'
 import { RoleModal } from '@/components/roles/RoleModal'
@@ -32,14 +33,15 @@ function isRoleLockedForOthers(role: Role) {
 type RolesPageProps = {
   orgId?: string
   embedded?: boolean
+  hideAccessLevelSlider?: boolean
 }
 
-export function RolesPage({ orgId, embedded = false }: RolesPageProps) {
-  const content = <RolesPageContent orgId={orgId} />
+export function RolesPage({ orgId, embedded = false, hideAccessLevelSlider = false }: RolesPageProps) {
+  const content = <RolesPageContent orgId={orgId} embedded={embedded} hideAccessLevelSlider={hideAccessLevelSlider} />
   return embedded ? content : <AppLayout>{content}</AppLayout>
 }
 
-function RolesPageContent({ orgId }: Pick<RolesPageProps, 'orgId'>) {
+function RolesPageContent({ orgId, embedded = false, hideAccessLevelSlider = false }: RolesPageProps) {
   const { access, hasRight, user, subjects } = useAuth()
   const isSuperAdmin = Boolean(access.heftin_admin)
   const platformMode = Boolean(orgId)
@@ -309,6 +311,7 @@ function RolesPageContent({ orgId }: Pick<RolesPageProps, 'orgId'>) {
     <>
       <div className="mx-auto max-w-6xl space-y-6">
         {apiState === 'forbidden' ? <AsyncState state="forbidden" /> : <>
+        {!embedded && (
         <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
           <div className="space-y-1">
             <h1 className="text-2xl font-bold tracking-tight text-foreground-strong">
@@ -323,20 +326,6 @@ function RolesPageContent({ orgId }: Pick<RolesPageProps, 'orgId'>) {
           </div>
 
           <div className="flex items-center gap-2">
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={() => void loadData()}
-              disabled={isLoading}
-              title="Refresh roles"
-              className="h-9 w-9 p-0"
-            >
-              <RefreshCw
-                size={14}
-                className={isLoading ? 'animate-spin' : ''}
-              />
-            </Button>
-
             {canCreateRole && (
               <Button
                 variant="primary"
@@ -350,6 +339,7 @@ function RolesPageContent({ orgId }: Pick<RolesPageProps, 'orgId'>) {
             )}
           </div>
         </div>
+        )}
 
         {pageError && (
           <Alert variant="error" title="Error Loading Roles">
@@ -438,7 +428,8 @@ function RolesPageContent({ orgId }: Pick<RolesPageProps, 'orgId'>) {
             ))}
           </div>
 
-          <div className="relative w-full sm:w-64">
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="relative w-full sm:w-64">
             <Search
               size={15}
               className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-muted"
@@ -451,6 +442,13 @@ function RolesPageContent({ orgId }: Pick<RolesPageProps, 'orgId'>) {
               onChange={(event) => setSearchQuery(event.target.value)}
               className="h-9 pl-9 text-xs"
             />
+          </div>
+            {embedded && canCreateRole && (
+              <Button variant="primary" size="sm" onClick={handleOpenCreate} disabled={isLoading || isCeilingEmpty} className="h-9 shrink-0 whitespace-nowrap px-3.5 text-xs">
+                <Plus size={14} className="mr-1.5 shrink-0" />
+                Create Role
+              </Button>
+            )}
           </div>
         </div>
 
@@ -494,6 +492,7 @@ function RolesPageContent({ orgId }: Pick<RolesPageProps, 'orgId'>) {
           ceilingRights={ceilingModules}
           orgId={orgId}
           readOnlyScopes={isSuperAdmin ? false : platformMode}
+          hideAccessLevelSlider={hideAccessLevelSlider}
         />
 
         <ConfirmDialog
@@ -539,115 +538,141 @@ function RolesPageContent({ orgId }: Pick<RolesPageProps, 'orgId'>) {
           loading={isDeletingRole}
         />
 
-        {detailsRole && (
-          <div className="fixed inset-0 z-50 flex justify-end bg-black/40" role="dialog" aria-modal="true" aria-labelledby="role-details-title">
-            <aside className="flex h-full w-full max-w-lg flex-col border-l border-border bg-card shadow-2xl">
-              <div className="flex items-start justify-between border-b border-border px-6 py-4">
-                <div>
-                  <div className="flex items-center gap-2">
-                    <h2 id="role-details-title" className="text-lg font-semibold text-foreground-strong">Role details</h2>
-                    {isRoleLockedForOthers(detailsRole) && (
-                      <span className="inline-flex items-center gap-1 rounded-full border border-amber-200 bg-amber-50 px-2 py-0.5 text-[10px] font-semibold text-amber-800">
-                        <Lock size={10} />
-                        {isSuperAdmin ? 'Locked for others' : 'Locked'}
-                      </span>
-                    )}
-                  </div>
-                  <p className="mt-0.5 text-xs text-muted">{detailsRole.display_name}</p>
+        <Dialog
+          open={Boolean(detailsRole)}
+          onClose={() => setDetailsRole(null)}
+          title={detailsRole ? `${detailsRole.display_name} \u2014 Role details` : 'Role details'}
+          description={
+            detailsRole
+              ? isRoleLockedForOthers(detailsRole)
+                ? isSuperAdmin
+                  ? 'Locked for non-Super Admin roles'
+                  : 'Locked by Super Admin'
+                : detailsRole.description || `Role identifier: ${detailsRole.name}`
+              : undefined
+          }
+          className="max-w-2xl"
+        >
+          {detailsRole && (
+            <div className="space-y-6">
+              {isRoleLockedForOthers(detailsRole) && (
+                <div className="flex items-center gap-2 rounded-control border border-amber-200 bg-amber-50 px-3 py-2 text-xs font-semibold text-amber-800">
+                  <Lock size={12} />
+                  <span>{isSuperAdmin ? 'Locked for others' : 'Locked by Super Admin'}</span>
                 </div>
-                <button
-                  type="button"
-                  onClick={() => setDetailsRole(null)}
-                  className="rounded-md p-1 text-muted hover:bg-surface hover:text-foreground"
-                  aria-label="Close role details"
-                >
-                  <X size={18} />
-                </button>
-              </div>
+              )}
 
-              <div className="flex-1 space-y-6 overflow-y-auto px-6 py-4">
-                {detailsState === 'loading' && <AsyncState state="loading" />}
-                {detailsState === 'forbidden' && <AsyncState state="forbidden" />}
-                {detailsState === 'notFound' && <AsyncState state="notFound" />}
-                {detailsState === 'empty' && <AsyncState state="empty" title="No role details" description="This role has no granted rights and no assigned users." />}
-                {detailsState === 'error' && detailsError && (
-                  <AsyncState state="error" description={detailsError} onRetry={() => void loadRoleDetails(detailsRole)} />
-                )}
-                {detailsState === 'ready' && (
-                  <>
-                    <section className="space-y-2">
-                      <h3 className="text-sm font-semibold text-foreground-strong">Role scopes</h3>
-                      {detailsRole.scopes.length === 0 ? (
-                        <p className="rounded-control border border-border bg-surface p-3 text-xs text-muted">
-                          Organization-wide (no department or batch restrictions).
-                        </p>
-                      ) : (
-                        <div className="flex flex-wrap gap-2">
-                          {detailsRole.scopes.map((scope) => (
-                            <span
-                              key={`${scope.type}-${scope.id}`}
-                              className="inline-flex items-center gap-1 rounded-full border border-border bg-surface px-2.5 py-1 text-xs text-foreground"
-                            >
-                              <span className="font-semibold capitalize">{scope.type}:</span>
-                              <span>{scope.name ?? scope.id}</span>
-                            </span>
-                          ))}
-                        </div>
-                      )}
-                    </section>
+              {detailsState === 'loading' && <AsyncState state="loading" />}
+              {detailsState === 'forbidden' && <AsyncState state="forbidden" />}
+              {detailsState === 'notFound' && <AsyncState state="notFound" />}
+              {detailsState === 'empty' && (
+                <AsyncState
+                  state="empty"
+                  title="No role details"
+                  description="This role has no granted rights and no assigned users."
+                />
+              )}
+              {detailsState === 'error' && detailsError && (
+                <AsyncState
+                  state="error"
+                  description={detailsError}
+                  onRetry={() => void loadRoleDetails(detailsRole)}
+                />
+              )}
+              {detailsState === 'ready' && (
+                <>
+                  <section className="space-y-2">
+                    <h3 className="text-sm font-semibold text-foreground-strong">Role scopes</h3>
+                    {detailsRole.scopes.length === 0 ? (
+                      <p className="rounded-control border border-border bg-surface p-3 text-xs text-muted">
+                        Organization-wide (no department or batch restrictions).
+                      </p>
+                    ) : (
+                      <div className="flex flex-wrap gap-2">
+                        {detailsRole.scopes.map((scope) => (
+                          <span
+                            key={`${scope.type}-${scope.id}`}
+                            className="inline-flex items-center gap-1 rounded-full border border-border bg-surface px-2.5 py-1 text-xs text-foreground"
+                          >
+                            <span className="font-semibold capitalize">{scope.type}:</span>
+                            <span>{scope.name ?? scope.id}</span>
+                          </span>
+                        ))}
+                      </div>
+                    )}
+                  </section>
 
-                    <section className="space-y-3">
-                      <h3 className="text-sm font-semibold text-foreground-strong">Rights granted</h3>
-                      {detailsRights.length === 0 ? (
-                        <AsyncState state="empty" title="No rights granted" description="This role does not grant any rights." />
-                      ) : detailsRights.map((group) => {
-                        const isFeatureLocked = detailsRole.locked_modules?.includes(group.module.code) ?? false
-                        return (
-                          <div key={group.module.code} className="rounded-control border border-border bg-surface p-3">
-                            <div className="flex items-center justify-between gap-2">
-                              <p className="text-sm font-semibold text-foreground-strong">{group.module.display_name}</p>
-                              {isFeatureLocked && (
-                                <span className="inline-flex items-center gap-1 rounded-full border border-amber-200 bg-amber-50 px-2 py-0.5 text-[10px] font-semibold text-amber-800">
-                                  <Lock size={9} />
-                                  {isSuperAdmin ? 'Locked for others' : 'Locked by Super Admin'}
-                                </span>
-                              )}
-                            </div>
-                            <p className="mt-0.5 text-xs text-muted">
-                              {group.level?.display_name ?? group.custom_module?.display_name ?? 'Custom access'}
-                            </p>
-                            <ul className="mt-2 space-y-1 text-sm text-foreground">
-                              {group.rights.map((right) => <li key={right.code}>{right.display_name}</li>)}
-                            </ul>
-                          </div>
-                        )
-                      })}
-                    </section>
-
-                    <section className="space-y-3">
-                      <h3 className="text-sm font-semibold text-foreground-strong">Users with this role</h3>
-                      {detailsUsers.length === 0 ? (
-                        <AsyncState state="empty" title="No assigned users" description="No users currently hold this role." />
-                      ) : (
-                        <div className="divide-y divide-border rounded-control border border-border bg-surface">
-                          {detailsUsers.map((assignedUser) => (
-                            <div key={assignedUser.id} className="flex items-start justify-between gap-3 p-3">
-                              <div>
-                                <p className="text-sm font-medium text-foreground-strong">{assignedUser.display_name}</p>
-                                <p className="text-xs text-muted">{assignedUser.email}</p>
+                  <section className="space-y-3">
+                    <h3 className="text-sm font-semibold text-foreground-strong">Rights granted</h3>
+                    {detailsRights.length === 0 ? (
+                      <AsyncState
+                        state="empty"
+                        title="No rights granted"
+                        description="This role does not grant any rights."
+                      />
+                    ) : (
+                      <div className="grid gap-3 sm:grid-cols-2">
+                        {detailsRights.map((group) => {
+                          const isFeatureLocked = detailsRole.locked_modules?.includes(group.module.code) ?? false
+                          return (
+                            <div key={group.module.code} className="rounded-control border border-border bg-surface p-3">
+                              <div className="flex items-center justify-between gap-2">
+                                <p className="text-sm font-semibold text-foreground-strong">
+                                  {group.module.display_name}
+                                </p>
+                                {isFeatureLocked && (
+                                  <span className="inline-flex items-center gap-1 rounded-full border border-amber-200 bg-amber-50 px-2 py-0.5 text-[10px] font-semibold text-amber-800">
+                                    <Lock size={9} />
+                                    {isSuperAdmin ? 'Locked for others' : 'Locked by Super Admin'}
+                                  </span>
+                                )}
                               </div>
-                              <span className="rounded-full border border-border px-2 py-0.5 text-xs font-semibold capitalize text-muted">{assignedUser.status}</span>
+                              <p className="mt-0.5 text-xs text-muted">
+                                {group.level?.display_name ?? group.custom_module?.display_name ?? 'Custom access'}
+                              </p>
+                              <ul className="mt-2 space-y-1 text-xs text-foreground">
+                                {group.rights.map((right) => (
+                                  <li key={right.code}>{right.display_name}</li>
+                                ))}
+                              </ul>
                             </div>
-                          ))}
-                        </div>
-                      )}
-                    </section>
-                  </>
-                )}
-              </div>
-            </aside>
-          </div>
-        )}
+                          )
+                        })}
+                      </div>
+                    )}
+                  </section>
+
+                  <section className="space-y-3">
+                    <h3 className="text-sm font-semibold text-foreground-strong">Users with this role</h3>
+                    {detailsUsers.length === 0 ? (
+                      <AsyncState
+                        state="empty"
+                        title="No assigned users"
+                        description="No users currently hold this role."
+                      />
+                    ) : (
+                      <div className="divide-y divide-border rounded-control border border-border bg-surface">
+                        {detailsUsers.map((assignedUser) => (
+                          <div key={assignedUser.id} className="flex items-start justify-between gap-3 p-3">
+                            <div>
+                              <p className="text-sm font-medium text-foreground-strong">
+                                {assignedUser.display_name}
+                              </p>
+                              <p className="text-xs text-muted">{assignedUser.email}</p>
+                            </div>
+                            <span className="rounded-full border border-border px-2 py-0.5 text-xs font-semibold capitalize text-muted">
+                              {assignedUser.status}
+                            </span>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </section>
+                </>
+              )}
+            </div>
+          )}
+        </Dialog>
         </>}
       </div>
     </>

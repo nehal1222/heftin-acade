@@ -8,6 +8,7 @@ import {
 } from '@/services/org-normalizers'
 import type { ModuleOut } from '@/types/catalog'
 import type {
+  ApplyBundleIn,
   CeilingIn,
   CeilingOut,
   CreateOrgResponse,
@@ -206,6 +207,24 @@ export const organizationService = {
 
     try {
       const { data } = await api.put<unknown>(`/orgs/${orgId}/modules`, payload)
+      return normalizeCeiling(data, payload.expected_revision + 1)
+    } catch (err) {
+      if (isRevisionConflictError(err)) {
+        throw new RevisionConflictError()
+      }
+      throw err
+    }
+  },
+
+  /** POST /api/v1/orgs/{org_id}/modules/apply-bundle -- Required right: platform.ceilings.edit */
+  async applyBundle(orgId: string, payload: ApplyBundleIn): Promise<CeilingOut> {
+    if (developmentAuthService.shouldUseLocalStore(getAccessToken())) {
+      const mock = await import('./dev/organization.mock')
+      return mock.applyBundle(orgId, payload)
+    }
+
+    try {
+      const { data } = await api.post<unknown>(`/orgs/${orgId}/modules/apply-bundle`, payload)
       return normalizeCeiling(data, payload.expected_revision + 1)
     } catch (err) {
       if (isRevisionConflictError(err)) {

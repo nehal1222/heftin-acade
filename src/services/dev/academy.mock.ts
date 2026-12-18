@@ -1,3 +1,4 @@
+import { RIGHT_SPECIFICATIONS } from '@/lib/rights'
 import { RevisionConflictError } from '@/services/org-normalizers'
 import type { ModuleOut, RightOut, CatalogFilterParams } from '@/types/catalog'
 import type {
@@ -993,14 +994,23 @@ const DEFAULT_LEAD_ACTIVITIES: LeadActivityOut[] = [
 ]
 
 function buildRightsFromModules(modules: ModuleOut[]): RightOut[] {
-  const result: RightOut[] = []
+  const byKey = new Map<string, RightOut>()
   for (const mod of modules) {
     for (const lvl of mod.levels) {
       for (const add of lvl.adds) {
-        result.push({
+        const key = `${mod.code}:${add.code}`
+        const spec = RIGHT_SPECIFICATIONS[add.code]
+        const existing = byKey.get(key)
+        if (existing) {
+          if (existing.audience !== lvl.audience) {
+            existing.audience = 'both'
+          }
+          continue
+        }
+        byKey.set(key, {
           code: add.code,
-          display_name: add.display_name,
-          description: `${mod.display_name} — ${lvl.display_name}`,
+          display_name: add.display_name || spec?.label || add.code,
+          description: spec?.description ?? `${mod.display_name} — ${lvl.display_name}`,
           module: mod.code,
           level: lvl.code,
           audience: lvl.audience,
@@ -1011,7 +1021,23 @@ function buildRightsFromModules(modules: ModuleOut[]): RightOut[] {
       }
     }
   }
-  return result
+
+  for (const spec of Object.values(RIGHT_SPECIFICATIONS)) {
+    if (!spec.code.startsWith('platform.')) continue
+    byKey.set(`platform:${spec.code}`, {
+      code: spec.code,
+      display_name: spec.label,
+      description: spec.description,
+      module: 'platform',
+      level: 'platform_admin',
+      audience: 'staff',
+      subject_bound: false,
+      is_platform: true,
+      is_active: true,
+    })
+  }
+
+  return Array.from(byKey.values())
 }
 
 function buildCeilingOut(orgId: string): CeilingOut {
@@ -1076,7 +1102,7 @@ export const devAcademyMock = {
       rights = rights.filter((r) => r.module === params.module)
     }
     if (params?.audience) {
-      rights = rights.filter((r) => r.audience === params.audience)
+      rights = rights.filter((r) => r.audience === params.audience || r.audience === 'both')
     }
     return rights
   },

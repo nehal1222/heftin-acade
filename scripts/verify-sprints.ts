@@ -20,6 +20,9 @@ import {
   ALL_TENANT_MODULE_CODES,
   canManagePlatformCeilings,
   getCeilingTier,
+  resolveActorsForModule,
+  resolveActorsForModules,
+  resolveActorsForRight,
   RIGHTS,
 } from '../src/lib/rights.ts'
 import { isReservedRoleName } from '../src/lib/role-name.ts'
@@ -27,7 +30,12 @@ import { buildRoleModulesPayload } from '../src/lib/role-payload.ts'
 import { getBlockedView } from '../src/lib/route-access.ts'
 import { shouldResync } from '../src/lib/session-resync.ts'
 import { getSidebarGroups, getVisibleNavItems } from '../src/navigation/navigation-items.ts'
+import { getAttendanceRateTone } from '../src/services/attendance.service.ts'
+import { isSuperAdminAuditEntry } from '../src/services/audit-log.service.ts'
 import { RevisionConflictError } from '../src/services/org-normalizers.ts'
+import { normalizeBundle, moduleBundleService } from '../src/services/module-bundle.service.ts'
+import { normalizeModuleRequest, moduleRequestService } from '../src/services/module-request.service.ts'
+import { organizationService } from '../src/services/organization.service.ts'
 import type { AuthAccess } from '../src/types/auth.ts'
 import type { RightOut } from '../src/types/catalog.ts'
 
@@ -352,5 +360,211 @@ test('HAC04-FE-10: Individual signup, OTP verification, and learner profile vali
     {},
   )
 })
+
+// 13. OpenAPI Module Requests & Module Bundles normalization & nav permissions
+test('Module Requests & Bundles: OpenAPI normalization and review right visibility', () => {
+  const normalizedReq = normalizeModuleRequest({
+    id: 'req-101',
+    organization: { id: 'org-1', display_name: 'Vajra IAS' },
+    requested_by: { id: 'u-1', display_name: 'Org Admin' },
+    modules: ['biology', 'attendance'],
+    description: 'Need Biology & Attendance for NEET batch.',
+    status: 'open',
+    reviewed_by: null,
+    reviewed_at: null,
+    review_note: null,
+    created_at: '2026-12-18T10:00:00Z',
+    updated_at: '2026-12-18T10:00:00Z',
+  })
+  assert.equal(normalizedReq.orgId, 'org-1')
+  assert.equal(normalizedReq.orgName, 'Vajra IAS')
+  assert.deepEqual(normalizedReq.modules, ['biology', 'attendance'])
+  assert.equal(normalizedReq.status, 'open')
+  assert.equal(normalizedReq.requestedBy, 'Org Admin')
+
+  const normalizedBundle = normalizeBundle({
+    id: 'b-101',
+    name: 'Science Pack',
+    description: 'Core STEM modules',
+    modules: [
+      { code: 'physics', display_name: 'Physics', kind: 'subject' },
+      { code: 'chemistry', display_name: 'Chemistry', kind: 'subject' },
+    ],
+    is_active: true,
+    created_at: '2026-12-18T10:00:00Z',
+    updated_at: '2026-12-18T10:00:00Z',
+  })
+  assert.equal(normalizedBundle.id, 'b-101')
+  assert.equal(normalizedBundle.modules.length, 2)
+  assert.equal(normalizedBundle.is_active, true)
+
+  const reviewerGroups = getSidebarGroups([RIGHTS.PLATFORM_MODULE_REQUESTS_REVIEW], superAdminAccess)
+  const reviewerLabels = reviewerGroups.flatMap((g) => g.items.map((i) => i.label))
+  assert.ok(reviewerLabels.includes('Module Requests'))
+})
+
+async function runAsyncTests() {
+  const makeStorage = (): Storage => {
+    const store = new Map<string, string>()
+    return {
+      getItem: (k: string) => store.get(k) ?? null,
+      setItem: (k: string, v: string) => {
+        store.set(k, v)
+      },
+      removeItem: (k: string) => {
+        store.delete(k)
+      },
+      clear: () => store.clear(),
+      key: (i: number) => Array.from(store.keys())[i] ?? null,
+      get length() {
+        return store.size
+      },
+    } as Storage
+  }
+  if (typeof globalThis.localStorage === 'undefined') {
+    globalThis.localStorage = makeStorage()
+  }
+  if (typeof globalThis.sessionStorage === 'undefined') {
+    globalThis.sessionStorage = makeStorage()
+  }
+
+  // 14. Dynamic Module Requests lifecycle (create, list, get, approve, reject, withdraw)
+  const createdReq = await moduleRequestService.create({
+    modules: ['biology', 'attendance'],
+    description: 'Launch NEET hybrid batch',
+    org_id: 'heftin-academy-test-org',
+    org_name: 'Heftin Academy Test Organization',
+  })
+  assert.equal(createdReq.status, 'open')
+  assert.deepEqual(createdReq.modules, ['biology', 'attendance'])
+
+  const fetchedReq = await moduleRequestService.get(createdReq.id)
+  assert.equal(fetchedReq.id, createdReq.id)
+
+  const openPage = await moduleRequestService.listPage({ status: 'open' })
+  assert.ok(openPage.items.some((r) => r.id === createdReq.id))
+
+  const withdrawnReq = await moduleRequestService.withdraw(createdReq.id)
+  assert.equal(withdrawnReq.status, 'withdrawn')
+
+  const secondReq = await moduleRequestService.create({
+    modules: ['custom_modules'],
+    description: 'Custom modules access',
+    org_id: 'heftin-academy-test-org',
+  })
+  const approvedReq = await moduleRequestService.approve(secondReq, 'Approved for Q1')
+  assert.equal(approvedReq.status, 'approved')
+  assert.equal(approvedReq.reviewNote, 'Approved for Q1')
+
+  const thirdReq = await moduleRequestService.create({
+    modules: ['audit_logs'],
+    description: 'Audit logs request',
+    org_id: 'heftin-academy-test-org',
+  })
+  const rejectedReq = await moduleRequestService.reject(thirdReq, 'Not in current plan')
+  assert.equal(rejectedReq.status, 'rejected')
+  passed += 1
+  console.log('PASS  Module Requests lifecycle (create/list/get/approve/reject/withdraw)')
+
+  // 15. Dynamic Module Bundles lifecycle & apply-bundle (replace/merge)
+  const bundlesPage = await moduleBundleService.listBundles({ is_active: true })
+  assert.ok(bundlesPage.items.length >= 4)
+
+  const createdBundle = await moduleBundleService.createBundle({
+    name: 'Test STEM Bundle',
+    description: 'Physics + Chemistry',
+    module_codes: ['physics', 'chemistry'],
+  })
+  assert.equal(createdBundle.modules.length, 2)
+  assert.equal(createdBundle.is_active, true)
+
+  const gotBundle = await moduleBundleService.getBundle(createdBundle.id)
+  assert.equal(gotBundle.name, 'Test STEM Bundle')
+
+  const updatedBundle = await moduleBundleService.updateBundle(createdBundle.id, {
+    name: 'Test STEM Bundle v2',
+    description: 'Physics + Chemistry + Maths',
+    module_codes: ['physics', 'chemistry', 'mathematics'],
+  })
+  assert.equal(updatedBundle.modules.length, 3)
+
+  const copiedBundle = await moduleBundleService.copyBundle(updatedBundle.id, {
+    name: 'Test STEM Copy',
+  })
+  assert.equal(copiedBundle.name, 'Test STEM Copy')
+  assert.equal(copiedBundle.modules.length, 3)
+
+  const deactivated = await moduleBundleService.deactivateBundle(copiedBundle.id)
+  assert.equal(deactivated.is_active, false)
+  const reactivated = await moduleBundleService.activateBundle(copiedBundle.id)
+  assert.equal(reactivated.is_active, true)
+
+  const orgs = await organizationService.listOrgs()
+  assert.ok(orgs.length > 0)
+  const targetOrg = orgs[0]
+  const fromOrgBundle = await moduleBundleService.bundleFromOrg(targetOrg.id, {
+    name: 'Captured Org Bundle',
+    description: 'Snapshot from org ceiling',
+  })
+  assert.ok(fromOrgBundle.modules.length > 0)
+
+  const ceilingBefore = await organizationService.getCeiling(targetOrg.id)
+  const appliedReplace = await organizationService.applyBundle(targetOrg.id, {
+    bundle_id: updatedBundle.id,
+    expected_revision: ceilingBefore.revision,
+    mode: 'replace',
+  })
+  assert.deepEqual(
+    appliedReplace.modules.slice().sort(),
+    ['chemistry', 'mathematics', 'physics'],
+  )
+
+  const extraBundle = await moduleBundleService.createBundle({
+    name: 'Biology Addon',
+    module_codes: ['biology'],
+  })
+  const appliedMerge = await organizationService.applyBundle(targetOrg.id, {
+    bundle_id: extraBundle.id,
+    expected_revision: appliedReplace.revision,
+    mode: 'merge',
+  })
+  assert.ok(appliedMerge.modules.includes('biology'))
+  assert.ok(appliedMerge.modules.includes('physics'))
+  passed += 1
+  console.log('PASS  Module Bundles lifecycle & apply-bundle (replace/merge)')
+
+  // 16. Attendance color thresholds (>75 green, ===75 orange, <75 red) & org activity log filtering
+  assert.ok(getAttendanceRateTone(76, 4).textClass.includes('emerald'))
+  assert.ok(getAttendanceRateTone(75, 4).textClass.includes('orange'))
+  assert.ok(getAttendanceRateTone(74, 4).textClass.includes('red'))
+  assert.ok(getAttendanceRateTone(0, 0).textClass.includes('muted'))
+
+  assert.equal(isSuperAdminAuditEntry({ role: 'Super Admin', actor: 'Alice' }), true)
+  assert.equal(isSuperAdminAuditEntry({ role: 'super_admin', actor: 'Bob' }), true)
+  assert.equal(isSuperAdminAuditEntry({ role: 'Org Admin', actor: 'Priya' }), false)
+
+  // 17. Merged Rights Catalog nav item & actor access resolution
+  const bundleNavGroups = getSidebarGroups([RIGHTS.PLATFORM_CATALOG_VIEW], superAdminAccess)
+  const bundleNavLabels = bundleNavGroups.flatMap((g) => g.items.map((i) => i.label))
+  assert.ok(bundleNavLabels.includes('Rights Catalog'))
+  assert.ok(!bundleNavLabels.includes('Rights Bundles'))
+
+  assert.deepEqual(resolveActorsForModule('physics'), ['Org Admin', 'Faculty', 'Student'])
+  assert.deepEqual(resolveActorsForModule('users'), ['Super Admin', 'Org Admin'])
+  assert.deepEqual(resolveActorsForModules(['users', 'tests']), [
+    'Super Admin',
+    'Org Admin',
+    'Faculty',
+    'Student',
+  ])
+  assert.deepEqual(resolveActorsForRight('platform.catalog.view', { isPlatform: true }), [
+    'Super Admin',
+  ])
+  assert.deepEqual(resolveActorsForRight('tests.view', { audience: 'student' }), ['Student'])
+  passed += 1
+  console.log('PASS  Attendance threshold colors, Super Admin audit exclusion & merged Rights Catalog actors')
+}
+
+await runAsyncTests()
 
 console.log(`\nAll ${passed} Sprint 2/3/4 contract verification checks passed!`)

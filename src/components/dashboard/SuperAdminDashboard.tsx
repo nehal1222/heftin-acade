@@ -1,24 +1,6 @@
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
-import {
-  Activity,
-  ArrowUpRight,
-  BarChart3,
-  BookOpen,
-  Building2,
-  CheckCircle2,
-  ClipboardList,
-  Gauge,
-  Inbox,
-  Layers,
-  Plus,
-  RefreshCw,
-  Search,
-  ShieldCheck,
-  SlidersHorizontal,
-  UserCog,
-  XCircle,
-} from 'lucide-react'
+import { BookOpen, CheckCircle2, Plus, Search, SlidersHorizontal } from 'lucide-react'
 import { Alert } from '@/components/ui/Alert'
 import { AsyncState } from '@/components/ui/AsyncState'
 import { Button } from '@/components/ui/Button'
@@ -48,24 +30,21 @@ import { getApiState, type ApiStateKind } from '@/lib/api-state'
 import { getErrorMessage, getFieldErrors } from '@/lib/axios'
 import { ROUTES } from '@/lib/constants'
 import { RIGHTS } from '@/lib/rights'
-import {
-  academyWorkspaceService,
-  type ActivityEntry,
-  type ModuleRequestItem,
-} from '@/services/academy-workspace.service'
+import { academyWorkspaceService } from '@/services/academy-workspace.service'
 import { contactService } from '@/services/contact.service'
 import { dashboardService } from '@/services/dashboard.service'
+import { moduleBundleService } from '@/services/module-bundle.service'
+import { moduleRequestService } from '@/services/module-request.service'
 import { organizationService } from '@/services/organization.service'
 import type { ContactStatus } from '@/types/contact'
 import type { SuperAdminOverviewData } from '@/types/dashboard'
 import {
   isValidOrgSlug,
   ORG_TYPES,
-  type OrganizationOut,
   type OrgType,
 } from '@/types/organization'
 
-type SuperAdminTab = 'overview' | 'organizations' | 'leads' | 'catalog'
+type SuperAdminTab = 'overview' | 'leads'
 
 export function SuperAdminDashboard() {
   const { user, hasRight, hasAllRights } = useAuth()
@@ -76,6 +55,10 @@ export function SuperAdminDashboard() {
     RIGHTS.PLATFORM_ORGS_VIEW,
     RIGHTS.PLATFORM_CEILINGS_EDIT,
   ])
+  const canReviewRequests =
+    hasRight(RIGHTS.PLATFORM_MODULE_REQUESTS_REVIEW) ||
+    hasRight(RIGHTS.PLATFORM_CEILINGS_EDIT)
+  const canViewCatalog = hasRight(RIGHTS.PLATFORM_CATALOG_VIEW)
   const canManageOrgAccess = hasAllRights([
     RIGHTS.PLATFORM_ORGS_VIEW,
     RIGHTS.PLATFORM_ROLES_EDIT,
@@ -83,34 +66,19 @@ export function SuperAdminDashboard() {
     RIGHTS.PLATFORM_USERS_EDIT,
   ])
   const canViewLeads = hasRight(RIGHTS.PLATFORM_LEADS_VIEW)
-  const canViewCatalog = hasRight(RIGHTS.PLATFORM_CATALOG_VIEW) || hasRight(RIGHTS.ROLES_VIEW)
 
   const [tab, setTab] = useState<SuperAdminTab>('overview')
   const [data, setData] = useState<SuperAdminOverviewData | null>(null)
+  const [openRequestCount, setOpenRequestCount] = useState<number | null>(null)
+  const [bundleCount, setBundleCount] = useState<number | null>(null)
   const [state, setState] = useState<ApiStateKind | 'ready'>('loading')
-  const [isRefreshing, setIsRefreshing] = useState(false)
-  const [lastRefreshedAt, setLastRefreshedAt] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
   const [orgSearch, setOrgSearch] = useState('')
-  const [busyOrgId, setBusyOrgId] = useState<string | null>(null)
   const [busyLeadId, setBusyLeadId] = useState<string | null>(null)
-  const [moduleRequests, setModuleRequests] = useState<ModuleRequestItem[]>(() =>
-    academyWorkspaceService.listModuleRequests(),
-  )
-  const [activityLog, setActivityLog] = useState<ActivityEntry[]>(() =>
-    academyWorkspaceService.listActivity(),
-  )
-  const [questionCount, setQuestionCount] = useState(() =>
-    academyWorkspaceService.listQuestions().length,
-  )
-  const [examCount, setExamCount] = useState(() => dashboardService.getPrelimsExams().length)
-  const [platformAdminCount, setPlatformAdminCount] = useState(
-    () => academyWorkspaceService.listPlatformAdmins().filter((admin) => admin.isActive).length,
-  )
-  const [quotas, setQuotas] = useState(() => academyWorkspaceService.listQuotas())
 
   const [createOpen, setCreateOpen] = useState(false)
+  const [createReviewOpen, setCreateReviewOpen] = useState(false)
   const [createLoading, setCreateLoading] = useState(false)
   const [createError, setCreateError] = useState<string | null>(null)
   const [createFieldErrors, setCreateFieldErrors] = useState<Record<string, string>>({})
@@ -130,62 +98,57 @@ export function SuperAdminDashboard() {
     admin_password: '',
   })
 
-  const refreshWorkspaceSnapshots = useCallback(() => {
-    setModuleRequests(academyWorkspaceService.listModuleRequests())
-    setActivityLog(academyWorkspaceService.listActivity())
-    setQuestionCount(academyWorkspaceService.listQuestions().length)
-    setExamCount(dashboardService.getPrelimsExams().length)
-    setPlatformAdminCount(
-      academyWorkspaceService.listPlatformAdmins().filter((admin) => admin.isActive).length,
-    )
-    setQuotas(academyWorkspaceService.listQuotas())
-  }, [])
+  const questions = useMemo(() => academyWorkspaceService.listQuestions(), [])
+  const examCount = useMemo(() => dashboardService.getPrelimsExams().length, [])
 
-  const load = useCallback(
-    async (isManualRefresh = false) => {
-      if (isManualRefresh) {
-        setIsRefreshing(true)
-        setNotice(null)
-      } else {
-        setState('loading')
+  const questionStats = useMemo(() => {
+    const prelims = questions.filter((q) => q.type === 'prelims_mcq').length
+    const mains = questions.filter((q) => q.type === 'mains_descriptive').length
+    const pyqs = questions.filter((q) => Boolean(q.isPyq)).length
+    const subjectMap = new Map<string, number>()
+    for (const q of questions) {
+      const subject = q.subject.trim() || 'General'
+      subjectMap.set(subject, (subjectMap.get(subject) ?? 0) + 1)
+    }
+    const bySubject = Array.from(subjectMap.entries())
+      .map(([subject, count]) => ({ subject, count }))
+      .sort((a, b) => b.count - a.count)
+      .slice(0, 6)
+    return { total: questions.length, prelims, mains, pyqs, bySubject }
+  }, [questions])
+
+  const load = useCallback(async () => {
+    setState('loading')
+    setError(null)
+    try {
+      const [overview, requestsPage, bundlesPage] = await Promise.all([
+        dashboardService.loadSuperAdminOverview(rights),
+        canReviewRequests
+          ? moduleRequestService
+              .listPage({ isPlatformAdmin: true, status: 'open', limit: 1 })
+              .catch(() => null)
+          : Promise.resolve(null),
+        canViewCatalog
+          ? moduleBundleService
+              .listBundles({ is_active: true, limit: 1 })
+              .catch(() => null)
+          : Promise.resolve(null),
+      ])
+      setData(overview)
+      if (requestsPage) setOpenRequestCount(requestsPage.total)
+      if (bundlesPage) setBundleCount(bundlesPage.total)
+      setState('ready')
+    } catch (err) {
+      const apiState = getApiState(err)
+      setState(apiState)
+      if (apiState !== 'forbidden') {
+        setError(getErrorMessage(err, 'Failed to load platform overview.'))
       }
-      setError(null)
-      try {
-        const [overview] = await Promise.all([
-          dashboardService.loadSuperAdminOverview(rights),
-          isManualRefresh ? new Promise((resolve) => setTimeout(resolve, 250)) : Promise.resolve(),
-        ])
-        setData(overview)
-        refreshWorkspaceSnapshots()
-        setState('ready')
-        const stamped = new Date().toLocaleTimeString([], {
-          hour: '2-digit',
-          minute: '2-digit',
-          second: '2-digit',
-        })
-        setLastRefreshedAt(stamped)
-        if (isManualRefresh) {
-          setNotice(`Dashboard synced with latest platform data at ${stamped}.`)
-        }
-      } catch (err) {
-        const apiState = getApiState(err)
-        if (!isManualRefresh) {
-          setState(apiState)
-        }
-        if (apiState !== 'forbidden') {
-          setError(getErrorMessage(err, 'Failed to load platform overview.'))
-        }
-      } finally {
-        if (isManualRefresh) {
-          setIsRefreshing(false)
-        }
-      }
-    },
-    [rights, refreshWorkspaceSnapshots],
-  )
+    }
+  }, [rights, canReviewRequests, canViewCatalog])
 
   useEffect(() => {
-    void load(false)
+    void load()
   }, [load])
 
   const closeCreateModal = useCallback(() => {
@@ -193,7 +156,6 @@ export function SuperAdminDashboard() {
   }, [])
 
   const organizations = useMemo(() => data?.organizations ?? [], [data?.organizations])
-  const modules = useMemo(() => data?.modules ?? [], [data?.modules])
   const leads = useMemo(() => data?.leads ?? [], [data?.leads])
 
   const filteredOrgs = useMemo(() => {
@@ -207,19 +169,7 @@ export function SuperAdminDashboard() {
     )
   }, [organizations, orgSearch])
 
-  const pendingRequests = useMemo(
-    () => moduleRequests.filter((item) => item.status === 'pending'),
-    [moduleRequests],
-  )
-
-  const seatSummary = useMemo(() => {
-    const used = quotas.reduce((sum, item) => sum + item.usedStudents, 0)
-    const max = quotas.reduce((sum, item) => sum + item.maxStudents, 0)
-    const pct = max > 0 ? Math.round((used / max) * 100) : 0
-    return { used, max, pct }
-  }, [quotas])
-
-  async function handleCreateOrg(event: FormEvent<HTMLFormElement>) {
+  function handleCreateOrg(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     setCreateError(null)
     setCreateFieldErrors({})
@@ -235,6 +185,14 @@ export function SuperAdminDashboard() {
       setCreateFieldErrors({ slug: 'Use lowercase letters, numbers, and hyphens only.' })
       return
     }
+
+    setCreateReviewOpen(true)
+  }
+
+  async function confirmCreateOrg() {
+    const name = orgForm.name.trim()
+    const slug = orgForm.slug.trim()
+    const email = orgForm.admin_email.trim()
 
     setCreateLoading(true)
     try {
@@ -253,15 +211,7 @@ export function SuperAdminDashboard() {
       setData((current) =>
         current ? { ...current, organizations: [created, ...current.organizations] } : current,
       )
-      setActivityLog(
-        academyWorkspaceService.logActivity({
-          actor: user?.full_name || 'Super Admin',
-          role: 'Super Admin',
-          action: 'Provisioned client academy',
-          target: created.name,
-          category: 'organization',
-        }),
-      )
+      setCreateReviewOpen(false)
       setCreateOpen(false)
       setOrgForm({
         name: '',
@@ -273,46 +223,11 @@ export function SuperAdminDashboard() {
       })
       setNotice(`Organization "${created.name}" created.`)
     } catch (err) {
+      setCreateReviewOpen(false)
       setCreateFieldErrors(getFieldErrors(err))
       setCreateError(getErrorMessage(err, 'Failed to create organization.'))
     } finally {
       setCreateLoading(false)
-    }
-  }
-
-  async function handleToggleOrg(org: OrganizationOut) {
-    if (!canManagePlatform) return
-    setBusyOrgId(org.id)
-    setError(null)
-    setNotice(null)
-    try {
-      const updated = org.is_active
-        ? await organizationService.deactivateOrg(org.id)
-        : await organizationService.activateOrg(org.id)
-      setData((current) =>
-        current
-          ? {
-              ...current,
-              organizations: current.organizations.map((item) =>
-                item.id === updated.id ? updated : item,
-              ),
-            }
-          : current,
-      )
-      setActivityLog(
-        academyWorkspaceService.logActivity({
-          actor: user?.full_name || 'Super Admin',
-          role: 'Super Admin',
-          action: updated.is_active ? 'Activated academy' : 'Deactivated academy',
-          target: updated.name,
-          category: 'organization',
-        }),
-      )
-      setNotice(`${updated.name} is now ${updated.is_active ? 'active' : 'inactive'}.`)
-    } catch (err) {
-      setError(getErrorMessage(err, 'Unable to update organization status.'))
-    } finally {
-      setBusyOrgId(null)
     }
   }
 
@@ -344,29 +259,6 @@ export function SuperAdminDashboard() {
     }
   }
 
-  function handleQuickModuleRequestDecision(
-    request: ModuleRequestItem,
-    decision: 'approved' | 'rejected',
-  ) {
-    const note =
-      decision === 'approved'
-        ? 'Approved from Super Admin Command Center.'
-        : 'Deferred from Super Admin Command Center.'
-    setModuleRequests(academyWorkspaceService.decideModuleRequest(request.id, decision, note))
-    setActivityLog(
-      academyWorkspaceService.logActivity({
-        actor: user?.full_name || 'Super Admin',
-        role: 'Super Admin',
-        action: `${decision === 'approved' ? 'Approved' : 'Rejected'} module request (${request.moduleName})`,
-        target: request.orgName,
-        category: 'organization',
-      }),
-    )
-    setNotice(
-      `Module request for "${request.moduleName}" (${request.orgName}) marked as ${decision}.`,
-    )
-  }
-
   if (state === 'loading') return <AsyncState state="loading" />
   if (state === 'forbidden') return <AsyncState state="forbidden" />
   if (state === 'error' && !data) {
@@ -381,80 +273,15 @@ export function SuperAdminDashboard() {
   }
 
   const activeOrgs = organizations.filter((o) => o.is_active).length
-  const subjects = modules.filter((m) => m.kind === 'subject')
-  const capabilities = modules.filter((m) => m.kind !== 'subject')
+  const inactiveOrgs = organizations.length - activeOrgs
   const activeLeads = leads.filter((l) => !l.isErased)
-  const deletedLeads = leads.filter((l) => Boolean(l.isErased))
   const openLeads = activeLeads.filter((l) => l.status !== 'closed').length
 
   const tabs: Array<{ id: SuperAdminTab; label: string; count?: number }> = [
-    { id: 'overview', label: 'Command Center' },
-    { id: 'organizations', label: 'Organizations', count: organizations.length },
+    { id: 'overview', label: 'Overview' },
     ...(canViewLeads && !data?.leadsForbidden
       ? [{ id: 'leads' as const, label: 'Inbound Leads', count: activeLeads.length }]
       : []),
-    ...(canViewCatalog
-      ? [{ id: 'catalog' as const, label: 'Module Catalog', count: modules.length }]
-      : []),
-  ]
-
-  const controlPlaneLinks = [
-    {
-      title: 'Question Bank',
-      description: 'Author Prelims MCQs and Mains descriptive prompts.',
-      to: ACADEMY_ROUTES.QUESTION_BANK,
-      stat: `${questionCount} items`,
-      icon: BookOpen,
-    },
-    {
-      title: 'Exams & Tests',
-      description: 'Schedule mock papers, timers, and publish status.',
-      to: ACADEMY_ROUTES.EXAMS,
-      stat: `${examCount} papers`,
-      icon: ClipboardList,
-    },
-    {
-      title: 'Academies & Ceilings',
-      description: 'Edit module ceilings and subscription revisions.',
-      to: ROUTES.PLATFORM,
-      stat: `${activeOrgs}/${organizations.length} active`,
-      icon: Building2,
-    },
-    {
-      title: 'Academy Access',
-      description: 'Manage tenant roles, users, and delegated admins.',
-      to: ACADEMY_ROUTES.ACADEMY_ACCESS,
-      stat: 'Roles & Users',
-      icon: ShieldCheck,
-    },
-    {
-      title: 'Module Requests',
-      description: 'Review academy expansion & module requests.',
-      to: ACADEMY_ROUTES.MODULE_REQUESTS,
-      stat: `${pendingRequests.length} pending`,
-      icon: Inbox,
-    },
-    {
-      title: 'Quotas & Usage',
-      description: 'Monitor seat caps, exams/mo, and storage limits.',
-      to: ACADEMY_ROUTES.QUOTAS,
-      stat: `${seatSummary.pct}% seats`,
-      icon: Gauge,
-    },
-    {
-      title: 'Platform Admins',
-      description: 'Manage HQ operators and delegated control scopes.',
-      to: ACADEMY_ROUTES.PLATFORM_ADMINS,
-      stat: `${platformAdminCount} active`,
-      icon: UserCog,
-    },
-    {
-      title: 'Analytics & Audit',
-      description: 'Inspect academy health metrics and activity history.',
-      to: ACADEMY_ROUTES.ANALYTICS,
-      stat: `${activityLog.length} events`,
-      icon: BarChart3,
-    },
   ]
 
   return (
@@ -462,26 +289,9 @@ export function SuperAdminDashboard() {
       <WorkspaceHeader
         initials="SA"
         title="Platform Administration"
-        subtitle="Super Admin command center for client academies, question banks, exams, module ceilings, quotas, and inbound leads."
-        meta={[
-          { label: 'Active academies', value: `${activeOrgs} / ${organizations.length}` },
-          { label: 'Question bank', value: `${questionCount} items · ${examCount} exams` },
-          { label: 'Pending requests', value: pendingRequests.length },
-          { label: 'Open leads', value: canViewLeads ? openLeads : '—' },
-          ...(lastRefreshedAt ? [{ label: 'Last synced', value: lastRefreshedAt }] : []),
-        ]}
+        subtitle="Overview of provisioned organizations and question bank statistics."
         actions={
           <>
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              disabled={isRefreshing}
-              onClick={() => void load(true)}
-            >
-              <RefreshCw size={14} className={`mr-1.5 ${isRefreshing ? 'animate-spin' : ''}`} />
-              {isRefreshing ? 'Refreshing...' : 'Refresh'}
-            </Button>
             <Button
               variant="outline"
               size="sm"
@@ -520,319 +330,172 @@ export function SuperAdminDashboard() {
 
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
         <MetricCard
-          label="Active Academies"
-          value={`${activeOrgs} / ${organizations.length}`}
-          hint={`${subjects.length} subjects · ${capabilities.length} capabilities`}
+          label="Organizations"
+          value={organizations.length}
+          hint={`${activeOrgs} active \u00b7 ${inactiveOrgs} inactive`}
         />
         <MetricCard
           label="Question Bank"
-          value={questionCount}
-          hint={`${examCount} scheduled & live exams`}
+          value={questionStats.total}
+          hint={`${questionStats.prelims} Prelims \u00b7 ${questionStats.mains} Mains`}
         />
         <MetricCard
-          label="Seat Utilization"
-          value={`${seatSummary.pct}%`}
-          hint={`${seatSummary.used.toLocaleString()} / ${seatSummary.max.toLocaleString()} student seats`}
+          label="Exams & PYQs"
+          value={examCount}
+          hint={`${questionStats.pyqs} PYQ tagged items`}
         />
         <MetricCard
-          label="Pending Approvals"
-          value={pendingRequests.length}
-          hint={`${openLeads} open inbound lead${openLeads === 1 ? '' : 's'}`}
+          label="Inbound Leads"
+          value={canViewLeads ? activeLeads.length : '\u2014'}
+          hint={canViewLeads ? `${openLeads} open enquiries` : 'Restricted'}
         />
       </div>
 
-      <WorkspaceTabs tabs={tabs} active={tab} onChange={setTab} />
+      {tabs.length > 1 && <WorkspaceTabs tabs={tabs} active={tab} onChange={setTab} />}
 
       {tab === 'overview' && (
         <div className="space-y-6">
-          <Card className="space-y-4">
-            <SectionHeader
-              title="Control plane workspaces"
-              description="Jump directly into any Super Admin module across academies, assessments, governance, and quotas."
-              action={
-                <Link
-                  to={ACADEMY_ROUTES.ADD_ACADEMY}
-                  className="inline-flex items-center gap-1 text-xs font-semibold text-primary hover:underline"
-                >
-                  Guided academy onboarding
-                  <ArrowUpRight size={13} />
-                </Link>
-              }
-            />
-            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-              {controlPlaneLinks.map((item) => {
-                const Icon = item.icon
-                return (
-                  <Link
-                    key={item.to}
-                    to={item.to}
-                    className="group flex flex-col justify-between rounded-lg border border-border bg-surface p-3.5 transition-all hover:border-primary/50 hover:bg-card hover:shadow-xs"
-                  >
-                    <div className="flex items-start justify-between gap-2">
-                      <div className="flex h-8 w-8 items-center justify-center rounded-md bg-primary-soft text-primary">
-                        <Icon size={16} />
-                      </div>
-                      <span className="rounded-full border border-border bg-card px-2 py-0.5 text-[10px] font-semibold text-muted">
-                        {item.stat}
-                      </span>
-                    </div>
-                    <div className="mt-3">
-                      <p className="flex items-center justify-between text-sm font-semibold text-foreground-strong group-hover:text-primary">
-                        <span>{item.title}</span>
-                        <ArrowUpRight
-                          size={13}
-                          className="text-muted transition-transform group-hover:-translate-y-0.5 group-hover:translate-x-0.5 group-hover:text-primary"
-                        />
-                      </p>
-                      <p className="mt-1 text-xs text-muted">{item.description}</p>
-                    </div>
-                  </Link>
-                )
-              })}
-            </div>
-          </Card>
-
-          <div className="grid gap-6 lg:grid-cols-5">
-            <Card className="space-y-4 lg:col-span-3">
-              <SectionHeader
-                title="Pending module requests"
-                description="Approve or defer client academy requests to unlock additional catalog modules."
-                action={
+          {(canReviewRequests || canManagePlatform) && (
+            <div className="grid gap-3 sm:grid-cols-2">
+              {canReviewRequests && (
+                <Card className="flex items-center justify-between gap-4">
+                  <div>
+                    <p className="text-xs font-semibold text-muted">Module Requests</p>
+                    <p className="mt-0.5 text-lg font-bold text-foreground-strong">
+                      {openRequestCount === null ? '—' : `${openRequestCount} open`}
+                    </p>
+                    <p className="text-xs text-muted">
+                      Review ceiling expansion requests from academies.
+                    </p>
+                  </div>
                   <Link
                     to={ACADEMY_ROUTES.MODULE_REQUESTS}
-                    className="text-xs font-semibold text-primary hover:underline"
+                    className="shrink-0 text-xs font-semibold text-primary hover:underline"
                   >
-                    View all ({moduleRequests.length})
+                    Open requests
                   </Link>
-                }
-              />
-              {pendingRequests.length === 0 ? (
-                <AsyncState
-                  state="empty"
-                  title="Queue clear"
-                  description="All academy module requests have been reviewed."
-                  className="py-8"
-                />
-              ) : (
-                <div className="space-y-3">
-                  {pendingRequests.map((req) => (
-                    <div
-                      key={req.id}
-                      className="rounded-lg border border-border bg-surface p-3.5"
-                    >
-                      <div className="flex flex-wrap items-start justify-between gap-2">
-                        <div>
-                          <div className="flex items-center gap-2">
-                            <p className="text-sm font-semibold text-foreground-strong">
-                              {req.moduleName}
-                            </p>
-                            <StatusPill tone="warning">Pending</StatusPill>
-                          </div>
-                          <p className="mt-0.5 text-xs text-muted">
-                            {req.orgName} · requested by {req.requestedBy} · {req.createdAt}
-                          </p>
-                        </div>
-                        <div className="flex items-center gap-1.5">
-                          <Button
-                            type="button"
-                            size="sm"
-                            onClick={() => handleQuickModuleRequestDecision(req, 'approved')}
-                          >
-                            <CheckCircle2 size={13} className="mr-1" />
-                            Approve
-                          </Button>
-                          <Button
-                            type="button"
-                            variant="outline"
-                            size="sm"
-                            onClick={() => handleQuickModuleRequestDecision(req, 'rejected')}
-                          >
-                            <XCircle size={13} className="mr-1" />
-                            Decline
-                          </Button>
-                        </div>
-                      </div>
-                      <p className="mt-2 text-xs text-foreground">{req.reason}</p>
-                    </div>
-                  ))}
-                </div>
+                </Card>
               )}
-            </Card>
-
-            <Card className="space-y-4 lg:col-span-2">
-              <SectionHeader
-                title="Academy quota health"
-                description="Student seat utilization across active organizations."
-                action={
+              {canManagePlatform && (
+                <Card className="flex items-center justify-between gap-4">
+                  <div>
+                    <p className="text-xs font-semibold text-muted">Rights Bundles</p>
+                    <p className="mt-0.5 text-lg font-bold text-foreground-strong">
+                      {bundleCount === null ? '—' : `${bundleCount} active`}
+                    </p>
+                    <p className="text-xs text-muted">
+                      Manage reusable rights bundles, actor access, and academy presets.
+                    </p>
+                  </div>
                   <Link
-                    to={ACADEMY_ROUTES.QUOTAS}
-                    className="text-xs font-semibold text-primary hover:underline"
+                    to={`${ROUTES.CATALOG}?tab=bundles`}
+                    className="shrink-0 text-xs font-semibold text-primary hover:underline"
                   >
-                    Configure
+                    Manage bundles
                   </Link>
-                }
-              />
-              <div className="space-y-3.5">
-                {quotas.map((quota) => {
-                  const pct =
-                    quota.maxStudents > 0
-                      ? Math.min(100, Math.round((quota.usedStudents / quota.maxStudents) * 100))
-                      : 0
-                  const examPct =
-                    quota.monthlyExams > 0
-                      ? Math.min(100, Math.round((quota.usedExams / quota.monthlyExams) * 100))
-                      : 0
-                  return (
-                    <div
-                      key={quota.orgId}
-                      className="rounded-md border border-border bg-surface p-3"
-                    >
-                      <div className="flex items-center justify-between gap-2 text-xs">
-                        <span className="truncate font-semibold text-foreground-strong">
-                          {quota.orgName}
-                        </span>
-                        <span className="shrink-0 font-mono text-[11px] text-muted">
-                          {quota.usedStudents}/{quota.maxStudents} seats
-                        </span>
-                      </div>
-                      <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-border">
-                        <div
-                          className={`h-full rounded-full transition-all ${
-                            pct >= 80 ? 'bg-amber-500' : 'bg-primary'
-                          }`}
-                          style={{ width: `${pct}%` }}
-                        />
-                      </div>
-                      <div className="mt-2 flex items-center justify-between text-[11px] text-muted">
-                        <span>
-                          Exams: {quota.usedExams}/{quota.monthlyExams} ({examPct}%)
-                        </span>
-                        <span>
-                          Storage: {quota.usedStorageGb}/{quota.storageGb} GB
-                        </span>
-                      </div>
-                    </div>
-                  )
-                })}
-              </div>
-            </Card>
-          </div>
+                </Card>
+              )}
+            </div>
+          )}
 
           <Card className="space-y-4">
             <SectionHeader
-              title="Recent platform activity"
-              description="Audit trail of ceiling updates, academy provisioning, question bank authoring, and role changes."
+              title="Question bank breakdown"
+              description="Distribution across Prelims MCQs, Mains subjective items, and top subjects."
               action={
                 <Link
-                  to={ACADEMY_ROUTES.ACTIVITY}
+                  to={ACADEMY_ROUTES.QUESTION_BANK}
                   className="text-xs font-semibold text-primary hover:underline"
                 >
-                  Open full activity log
+                  Open question bank
                 </Link>
               }
             />
-            {activityLog.length === 0 ? (
-              <AsyncState
-                state="empty"
-                title="No recent events"
-                description="Administrative actions will be recorded here."
-                className="py-8"
-              />
+            {questionStats.bySubject.length === 0 ? (
+              <p className="text-xs text-muted">No questions added yet.</p>
             ) : (
-              <div className="divide-y divide-border rounded-md border border-border bg-surface">
-                {activityLog.slice(0, 6).map((entry) => (
+              <div className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
+                {questionStats.bySubject.map((item) => (
                   <div
-                    key={entry.id}
-                    className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2.5 text-xs"
+                    key={item.subject}
+                    className="flex items-center justify-between rounded-md border border-border bg-surface px-3.5 py-2.5 text-xs"
                   >
-                    <div className="flex items-center gap-2.5">
-                      <Activity size={14} className="shrink-0 text-primary" />
-                      <div>
-                        <span className="font-semibold text-foreground-strong">
-                          {entry.actor}
-                        </span>{' '}
-                        <span className="text-foreground">{entry.action}</span>{' '}
-                        <span className="text-muted">· {entry.target}</span>
-                      </div>
-                    </div>
-                    <div className="flex items-center gap-2">
-                      <StatusPill tone="neutral">{entry.category}</StatusPill>
-                      <span className="text-[11px] text-muted">{entry.timestamp}</span>
-                    </div>
+                    <span className="truncate font-medium text-foreground-strong">
+                      {item.subject}
+                    </span>
+                    <span className="shrink-0 font-semibold tabular-nums text-primary-dark">
+                      {item.count} {item.count === 1 ? 'item' : 'items'}
+                    </span>
                   </div>
                 ))}
               </div>
             )}
           </Card>
-        </div>
-      )}
 
-      {tab === 'organizations' && (
-        <Card className="space-y-4">
-          <SectionHeader
-            title="Client organizations"
-            description="Toggle active status, inspect access, or configure module ceilings."
-            action={
-              canManagePlatform ? (
-                <Link
-                  to={ROUTES.PLATFORM}
-                  className="inline-flex items-center gap-1 text-xs font-semibold text-primary hover:underline"
-                >
-                  <SlidersHorizontal size={13} />
-                  Open ceiling editor
-                </Link>
-              ) : null
-            }
-          />
+          <Card className="space-y-4">
+            <SectionHeader
+              title="Organizations"
+              description="Provisioned client academies and active status."
+              action={
+                canManagePlatform ? (
+                  <Link
+                    to={ROUTES.PLATFORM}
+                    className="inline-flex items-center gap-1 text-xs font-semibold text-primary hover:underline"
+                  >
+                    <SlidersHorizontal size={13} />
+                    Manage in Academies
+                  </Link>
+                ) : null
+              }
+            />
 
-          <div className="relative max-w-sm">
-            <Search
-              size={14}
-              className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-muted"
-            />
-            <Input
-              value={orgSearch}
-              onChange={(e) => setOrgSearch(e.target.value)}
-              placeholder="Filter by name, slug, or type..."
-              aria-label="Filter organizations"
-              className="h-9 pl-8 text-xs"
-            />
-          </div>
+            <div className="relative max-w-sm">
+              <Search
+                size={14}
+                className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-muted"
+              />
+              <Input
+                value={orgSearch}
+                onChange={(e) => setOrgSearch(e.target.value)}
+                placeholder="Filter by name, slug, or type..."
+                aria-label="Filter organizations"
+                className="h-9 pl-8 text-xs"
+              />
+            </div>
 
-          {filteredOrgs.length === 0 ? (
-            <AsyncState
-              state="empty"
-              title="No organizations"
-              description="Provision a client organization to get started."
-            />
-          ) : (
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead>Organization</TableHead>
-                  <TableHead>Type</TableHead>
-                  <TableHead>Ceiling</TableHead>
-                  <TableHead>Status</TableHead>
-                  <TableHead className="text-right">Actions</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {filteredOrgs.map((org) => (
-                  <TableRow key={org.id}>
-                    <TableCell>
-                      <p className="font-medium text-foreground-strong">{org.name}</p>
-                      <p className="font-mono text-xs text-muted">{org.slug}</p>
-                    </TableCell>
-                    <TableCell className="capitalize">{org.org_type}</TableCell>
-                    <TableCell className="font-mono text-xs">v{org.ceiling_revision}</TableCell>
-                    <TableCell>
-                      <StatusPill tone={org.is_active ? 'active' : 'neutral'}>
-                        {org.is_active ? 'Active' : 'Inactive'}
-                      </StatusPill>
-                    </TableCell>
-                    <TableCell className="text-right">
-                      <div className="flex flex-wrap justify-end gap-1.5">
-                        {canManageOrgAccess && (
+            {filteredOrgs.length === 0 ? (
+              <AsyncState
+                state="empty"
+                title="No organizations"
+                description="Provision a client organization to get started."
+              />
+            ) : (
+              <Table>
+                <TableHeader>
+                  <TableRow>
+                    <TableHead>Organization</TableHead>
+                    <TableHead>Type</TableHead>
+                    <TableHead>Ceiling</TableHead>
+                    <TableHead>Status</TableHead>
+                    {canManageOrgAccess && <TableHead className="text-right">Actions</TableHead>}
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {filteredOrgs.map((org) => (
+                    <TableRow key={org.id}>
+                      <TableCell>
+                        <p className="font-medium text-foreground-strong">{org.name}</p>
+                        <p className="font-mono text-xs text-muted">{org.slug}</p>
+                      </TableCell>
+                      <TableCell className="capitalize">{org.org_type}</TableCell>
+                      <TableCell className="font-mono text-xs">v{org.ceiling_revision}</TableCell>
+                      <TableCell>
+                        <StatusPill tone={org.is_active ? 'active' : 'neutral'}>
+                          {org.is_active ? 'Active' : 'Inactive'}
+                        </StatusPill>
+                      </TableCell>
+                      {canManageOrgAccess && (
+                        <TableCell className="text-right">
                           <Button
                             variant="outline"
                             size="sm"
@@ -844,32 +507,22 @@ export function SuperAdminDashboard() {
                           >
                             Users & Roles
                           </Button>
-                        )}
-                        {canManagePlatform && (
-                          <Button
-                            variant="ghost"
-                            size="sm"
-                            loading={busyOrgId === org.id}
-                            onClick={() => void handleToggleOrg(org)}
-                          >
-                            {org.is_active ? 'Deactivate' : 'Activate'}
-                          </Button>
-                        )}
-                      </div>
-                    </TableCell>
-                  </TableRow>
-                ))}
-              </TableBody>
-            </Table>
-          )}
-        </Card>
+                        </TableCell>
+                      )}
+                    </TableRow>
+                  ))}
+                </TableBody>
+              </Table>
+            )}
+          </Card>
+        </div>
       )}
 
       {tab === 'leads' && canViewLeads && (
         <Card className="space-y-4">
           <SectionHeader
             title="Inbound leads"
-            description="Update status inline or open a lead for full review and erasure."
+            description="Update status inline or open a lead for full review."
             action={
               <Link to={ROUTES.LEADS} className="text-xs font-semibold text-primary hover:underline">
                 Full leads view
@@ -929,49 +582,12 @@ export function SuperAdminDashboard() {
         </Card>
       )}
 
-      {tab === 'catalog' && canViewCatalog && (
-        <div className="space-y-4">
-          <div className="grid gap-4 sm:grid-cols-2">
-            <MetricCard label="Subject modules" value={subjects.length} hint="Student & Staff variants" />
-            <MetricCard label="Capability modules" value={capabilities.length} hint="Cumulative slider levels" />
-          </div>
-          <Card className="space-y-3">
-            <SectionHeader
-              title="Module catalog"
-              description="Inspect rights per level or edit platform modules in the catalog workspace."
-              action={
-                <Link
-                  to={ROUTES.CATALOG}
-                  className="inline-flex items-center gap-1 text-xs font-semibold text-primary hover:underline"
-                >
-                  <Layers size={13} />
-                  Open full catalog
-                </Link>
-              }
-            />
-            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-              {modules.map((mod) => (
-                <div key={mod.code} className="rounded-md border border-border bg-surface p-3">
-                  <div className="flex items-center justify-between gap-2">
-                    <p className="text-sm font-medium text-foreground-strong">{mod.display_name}</p>
-                    <span className="rounded-full border border-border px-2 py-0.5 text-[10px] capitalize text-muted">
-                      {mod.kind}
-                    </span>
-                  </div>
-                  <p className="mt-1 font-mono text-[11px] text-muted">{mod.code}</p>
-                </div>
-              ))}
-            </div>
-          </Card>
-        </div>
-      )}
-
       <Dialog
         open={createOpen}
         onClose={closeCreateModal}
         title="Create client organization"
       >
-        <form onSubmit={(e) => void handleCreateOrg(e)} className="space-y-4">
+        <form onSubmit={handleCreateOrg} className="space-y-4">
           {createError && <Alert variant="error">{createError}</Alert>}
           <FormField label="Organization name *" htmlFor="sa-org-name" error={createFieldErrors.name}>
             <Input
@@ -1054,6 +670,91 @@ export function SuperAdminDashboard() {
             </Button>
           </div>
         </form>
+      </Dialog>
+
+      <Dialog
+        open={createReviewOpen}
+        onClose={() => {
+          if (!createLoading) setCreateReviewOpen(false)
+        }}
+        title="Review organization details"
+        description="Recheck the academy and initial admin details below before creating."
+        className="max-w-2xl"
+      >
+        <div className="space-y-5">
+          <div className="grid gap-4 sm:grid-cols-2">
+            <div className="rounded-lg border border-border bg-surface p-4 space-y-3">
+              <p className="text-xs font-semibold uppercase tracking-wide text-primary">
+                Organization Profile
+              </p>
+              <dl className="space-y-2.5">
+                <div>
+                  <dt className="text-xs font-medium text-muted">Organization name</dt>
+                  <dd className="mt-0.5 text-base font-semibold text-foreground-strong">
+                    {orgForm.name.trim()}
+                  </dd>
+                </div>
+                <div>
+                  <dt className="text-xs font-medium text-muted">Slug</dt>
+                  <dd className="mt-0.5 font-mono text-sm font-medium text-foreground">
+                    {orgForm.slug.trim()}
+                  </dd>
+                </div>
+                <div>
+                  <dt className="text-xs font-medium text-muted">Type</dt>
+                  <dd className="mt-0.5 inline-flex rounded-full border border-primary/25 bg-primary-soft/30 px-2.5 py-0.5 text-xs font-semibold capitalize text-primary-dark">
+                    {orgForm.org_type}
+                  </dd>
+                </div>
+              </dl>
+            </div>
+
+            <div className="rounded-lg border border-border bg-surface p-4 space-y-3">
+              <p className="text-xs font-semibold uppercase tracking-wide text-primary">
+                Initial Administrator
+              </p>
+              <dl className="space-y-2.5">
+                <div>
+                  <dt className="text-xs font-medium text-muted">Display name</dt>
+                  <dd className="mt-0.5 text-base font-semibold text-foreground-strong">
+                    {orgForm.admin_name.trim() || `${orgForm.name.trim()} Admin`}
+                  </dd>
+                </div>
+                <div>
+                  <dt className="text-xs font-medium text-muted">Email address</dt>
+                  <dd className="mt-0.5 break-all text-sm font-medium text-foreground">
+                    {orgForm.admin_email.trim()}
+                  </dd>
+                </div>
+                <div>
+                  <dt className="text-xs font-medium text-muted">Temporary password</dt>
+                  <dd className="mt-0.5 font-mono text-sm text-foreground">
+                    {'•'.repeat(Math.min(12, orgForm.admin_password.length || 8))}
+                  </dd>
+                </div>
+              </dl>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap justify-end gap-3 border-t border-border pt-4">
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => setCreateReviewOpen(false)}
+              disabled={createLoading}
+            >
+              Back to edit
+            </Button>
+            <Button
+              type="button"
+              onClick={() => void confirmCreateOrg()}
+              loading={createLoading}
+            >
+              <CheckCircle2 size={16} className="mr-1.5" />
+              Verify &amp; create
+            </Button>
+          </div>
+        </div>
       </Dialog>
     </div>
   )

@@ -122,6 +122,26 @@ export function normalizeAuditLogRecord(raw: unknown, index = 0): AuditLogRecord
   }
 }
 
+export function isSuperAdminAuditEntry(
+  entry: Pick<AuditLogRecord, 'role' | 'actor' | 'actorEmail'>,
+): boolean {
+  const role = (entry.role ?? '').trim().toLowerCase()
+  if (
+    role === 'super admin' ||
+    role === 'super_admin' ||
+    role === 'superadmin' ||
+    role === 'heftin admin' ||
+    role === 'heftin_admin' ||
+    role === 'platform admin' ||
+    role === 'platform_admin'
+  ) {
+    return true
+  }
+  const actor = (entry.actor ?? '').trim().toLowerCase()
+  const email = (entry.actorEmail ?? '').trim().toLowerCase()
+  return actor === 'heftin super admin' || email === 'superadmin@heftin.edu'
+}
+
 function sanitizeParams(params?: AuditLogListParams): Record<string, unknown> | undefined {
   if (!params) return undefined
   const clean: Record<string, unknown> = {}
@@ -152,7 +172,14 @@ export const auditLogService = {
       }))
 
       if (params?.organization_id) {
-        items = items.filter((entry) => (entry.orgId ? entry.orgId === params.organization_id : entry.role !== 'Super Admin'))
+        items = items.filter(
+          (entry) =>
+            !isSuperAdminAuditEntry(entry) &&
+            (!entry.orgId || entry.orgId === params.organization_id),
+        )
+      }
+      if (params?.actor_id) {
+        items = items.filter((entry) => entry.actorId === params.actor_id)
       }
       if (params?.category && params.category !== 'all') {
         items = items.filter((entry) => entry.category === params.category)
@@ -195,11 +222,20 @@ export const auditLogService = {
       else if (typeof obj.limit === 'number' && obj.limit > 0) pageSize = obj.limit
     }
 
-    const items = rawList
+    const parsedItems = rawList
       .map((entry, idx) => normalizeAuditLogRecord(entry, idx))
       .filter((item): item is AuditLogRecord => item !== null)
 
-    return { total, page, pageSize, items }
+    const items = params?.organization_id
+      ? parsedItems.filter((entry) => !isSuperAdminAuditEntry(entry))
+      : parsedItems
+
+    const adjustedTotal =
+      params?.organization_id && parsedItems.length !== items.length
+        ? Math.max(0, total - (parsedItems.length - items.length))
+        : total
+
+    return { total: adjustedTotal, page, pageSize, items }
   },
 
   async listAuditLogs(params?: AuditLogListParams): Promise<AuditLogRecord[]> {

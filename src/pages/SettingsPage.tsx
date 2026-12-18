@@ -1,11 +1,10 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
 import { Link } from 'react-router-dom'
-import { CalendarCheck2, CheckCircle2, History, KeyRound, Pencil, ShieldCheck } from 'lucide-react'
+import { CalendarCheck2, CheckCircle2, KeyRound, Pencil, ShieldCheck } from 'lucide-react'
 import { AppLayout } from '@/layouts/AppLayout'
 import { Alert } from '@/components/ui/Alert'
 import { Button } from '@/components/ui/Button'
 import { Card } from '@/components/ui/Card'
-import { Checkbox } from '@/components/ui/Checkbox'
 import { FormField } from '@/components/ui/FormField'
 import { Input } from '@/components/ui/Input'
 import { Select } from '@/components/ui/Select'
@@ -36,16 +35,27 @@ import {
   TARGET_YEARS,
   validateLearnerProfileStep,
 } from '@/lib/individual-onboarding'
+import {
+  isValidIndianMobile,
+  MOBILE_FORMAT_ERROR,
+  MOBILE_FORMAT_HINT,
+  normalizeIndianMobile,
+} from '@/lib/mobile'
 import { RIGHTS } from '@/lib/rights'
-import { academyWorkspaceService, type WorkspaceSettings } from '@/services/academy-workspace.service'
+import { academyWorkspaceService } from '@/services/academy-workspace.service'
+import { getAttendanceRateTone } from '@/services/attendance.service'
 import { authService } from '@/services/auth.service'
 
 export function SettingsPage() {
   const { user, access, hasRight, reloadMe } = useAuth()
-  const canEditDefaults =
-    access.heftin_admin || (access.org_admin && hasRight(RIGHTS.TESTS_PUBLISH))
   const isLearner = access.student || user?.role?.name === 'individual'
   const isOrgStudent = access.student && Boolean(user?.organization)
+  const isEmailVerified = access.heftin_admin
+    ? Boolean(
+        user?.email_verified_at ||
+          (user?.profile?.email_verified && user?.profile?.email_verified_at),
+      )
+    : Boolean(user?.email_verified_at || user?.profile?.email_verified)
   const canViewSelfAttendance =
     isOrgStudent && hasRight(RIGHTS.ATTENDANCE_VIEW_SELF)
   const batchAccessMode: BatchAccessMode | null =
@@ -54,15 +64,6 @@ export function SettingsPage() {
       : access.org_admin
         ? 'org_admin'
         : 'faculty'
-
-
-
-
-  const [settings, setSettings] = useState<WorkspaceSettings>(() =>
-    academyWorkspaceService.getSettings(),
-  )
-  const [saved, setSaved] = useState(false)
-  const [activityTick, setActivityTick] = useState(0)
 
   const [isEditingAccount, setIsEditingAccount] = useState(false)
   const [accountFullName, setAccountFullName] = useState(user?.full_name ?? '')
@@ -147,36 +148,6 @@ export function SettingsPage() {
     [canViewSelfAttendance, user?.id, user?.email],
   )
 
-  const profileActivity = useMemo(
-    () => {
-      void activityTick
-      return academyWorkspaceService.listActivityForUser({
-        userId: user?.id,
-        email: user?.email,
-        fullName: user?.full_name,
-      })
-    },
-    [user?.id, user?.email, user?.full_name, activityTick],
-  )
-
-  function handleSave(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault()
-    if (!canEditDefaults) return
-    academyWorkspaceService.saveSettings(settings)
-    academyWorkspaceService.logActivity({
-      actor: user?.full_name || 'User',
-      actorId: user?.id,
-      actorEmail: user?.email,
-      orgId: user?.organization?.id,
-      role: user?.role?.display_name || (access.heftin_admin ? 'Super Admin' : 'Admin'),
-      action: 'Updated workspace settings',
-      target: settings.academyName,
-      category: 'system',
-    })
-    setActivityTick((t) => t + 1)
-    setSaved(true)
-  }
-
   function toggleSubject(subject: string) {
     setPreferredSubjects((prev) =>
       prev.includes(subject) ? prev.filter((item) => item !== subject) : [...prev, subject],
@@ -214,6 +185,9 @@ export function SettingsPage() {
     if (accountFullName.trim().length < 2) {
       errors.full_name = 'Enter your full name (at least 2 characters).'
     }
+    if (!isValidIndianMobile(accountMobile)) {
+      errors.mobile = MOBILE_FORMAT_ERROR
+    }
     if (Object.keys(errors).length > 0) {
       setAccountErrors(errors)
       return
@@ -224,7 +198,7 @@ export function SettingsPage() {
     try {
       await authService.updateProfile({
         full_name: accountFullName.trim(),
-        mobile: accountMobile.trim() || null,
+        mobile: normalizeIndianMobile(accountMobile),
         ...(!isLearner
           ? {
               city: accountCity.trim(),
@@ -242,7 +216,6 @@ export function SettingsPage() {
         target: accountFullName.trim(),
         category: 'system',
       })
-      setActivityTick((t) => t + 1)
       await reloadMe()
       setIsEditingAccount(false)
       setAccountMessage('Profile updated successfully.')
@@ -306,6 +279,9 @@ export function SettingsPage() {
     if (profileFullName.trim().length < 2) {
       validation.full_name = 'Enter your full name.'
     }
+    if (!isValidIndianMobile(profileMobile)) {
+      validation.mobile = MOBILE_FORMAT_ERROR
+    }
 
     if (Object.keys(validation).length > 0) {
       setProfileErrors(validation)
@@ -317,7 +293,7 @@ export function SettingsPage() {
     try {
       await authService.updateProfile({
         full_name: profileFullName.trim(),
-        mobile: profileMobile.trim() || null,
+        mobile: normalizeIndianMobile(profileMobile),
         target_exam: targetExam,
         target_year: targetYear,
         preferred_subjects: preferredSubjects,
@@ -335,7 +311,6 @@ export function SettingsPage() {
         target: `${targetExam} ${targetYear}`,
         category: 'system',
       })
-      setActivityTick((t) => t + 1)
       await reloadMe()
       setIsEditingLearner(false)
       setProfileMessage('Learner profile saved. You can edit it anytime.')
@@ -359,14 +334,12 @@ export function SettingsPage() {
           }
         />
 
-        {saved && <Alert variant="success">Settings saved.</Alert>}
-
         <Card className="space-y-6 p-6 sm:p-7">
           <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border pb-3.5">
             <div>
               <h2 className="text-base font-semibold text-foreground-strong">Account &amp; security</h2>
               <p className="mt-0.5 text-xs text-muted">
-                Review your verified account details, edit your profile, and manage your password anytime.
+                Review your account details, edit your profile, and manage your password anytime.
               </p>
             </div>
             {!isEditingAccount && (
@@ -395,12 +368,23 @@ export function SettingsPage() {
                     required
                   />
                 </FormField>
-                <FormField label="Mobile number" htmlFor="acct-mobile">
+                <FormField
+                  label="Mobile number"
+                  htmlFor="acct-mobile"
+                  error={accountErrors.mobile}
+                  hint={MOBILE_FORMAT_HINT}
+                >
                   <Input
                     id="acct-mobile"
+                    type="tel"
                     value={accountMobile}
-                    onChange={(e) => setAccountMobile(e.target.value)}
-                    placeholder="+91 98XXX XXXXX"
+                    onChange={(e) => {
+                      setAccountMobile(e.target.value)
+                      if (accountErrors.mobile) {
+                        setAccountErrors((prev) => ({ ...prev, mobile: '' }))
+                      }
+                    }}
+                    placeholder="+91 98100 10001"
                     disabled={accountSaving}
                   />
                 </FormField>
@@ -453,7 +437,7 @@ export function SettingsPage() {
                 <dt className="text-xs font-medium text-muted">Email</dt>
                 <dd className="flex flex-wrap items-center gap-2 text-foreground">
                   <span>{user?.email || '\u2014'}</span>
-                  {user?.profile?.email_verified && (
+                  {isEmailVerified && (
                     <span className="inline-flex items-center gap-1 rounded bg-emerald-50 px-2 py-0.5 text-[11px] font-medium text-emerald-700">
                       <CheckCircle2 size={11} aria-hidden="true" />
                       Verified
@@ -470,7 +454,7 @@ export function SettingsPage() {
                 <dd className="text-foreground">
                   {user?.organization?.display_name ||
                     user?.organization?.name ||
-                    (access.heftin_admin ? 'Heftin Platform' : 'Individual Learner Account')}
+                    (access.heftin_admin ? 'Heftin Platform' : 'Personal Account')}
                 </dd>
               </div>
               <div className="space-y-1">
@@ -518,7 +502,6 @@ export function SettingsPage() {
           <BatchAccessSection
             mode={batchAccessMode}
             surface="profile"
-            onAccessChange={() => setActivityTick((t) => t + 1)}
           />
         )}
 
@@ -539,6 +522,12 @@ export function SettingsPage() {
                   attendanceSummary.totalSessions > 0
                     ? `${attendanceSummary.attendanceRate}%`
                     : '\u2014'
+                }
+                valueClassName={
+                  getAttendanceRateTone(
+                    attendanceSummary.attendanceRate,
+                    attendanceSummary.totalSessions,
+                  ).textClass
                 }
                 hint={`${attendanceSummary.totalSessions} sessions recorded`}
               />
@@ -632,12 +621,23 @@ export function SettingsPage() {
                       required
                     />
                   </FormField>
-                  <FormField label="Mobile number" htmlFor="prof-mobile">
+                  <FormField
+                    label="Mobile number"
+                    htmlFor="prof-mobile"
+                    error={profileErrors.mobile}
+                    hint={MOBILE_FORMAT_HINT}
+                  >
                     <Input
                       id="prof-mobile"
+                      type="tel"
                       value={profileMobile}
-                      onChange={(e) => setProfileMobile(e.target.value)}
-                      placeholder="+91 98XXX XXXXX"
+                      onChange={(e) => {
+                        setProfileMobile(e.target.value)
+                        if (profileErrors.mobile) {
+                          setProfileErrors((prev) => ({ ...prev, mobile: '' }))
+                        }
+                      }}
+                      placeholder="+91 98100 10001"
                       disabled={profileSaving}
                     />
                   </FormField>
@@ -809,148 +809,6 @@ export function SettingsPage() {
           </Card>
         )}
 
-        {canEditDefaults && (
-          <Card className="p-6 sm:p-7">
-            <form onSubmit={handleSave} className="space-y-6">
-              <SectionHeader
-                title="Examination & security defaults"
-                description="Applied when authoring new Prelims papers and temporary passwords."
-              />
-
-              <FormField label="Academy display name" htmlFor="set-name">
-                <Input
-                  id="set-name"
-                  value={settings.academyName}
-                  onChange={(e) => {
-                    setSaved(false)
-                    setSettings((s) => ({ ...s, academyName: e.target.value }))
-                  }}
-                />
-              </FormField>
-
-              <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-4">
-                <FormField label="Prelims duration (min)" htmlFor="set-dur">
-                  <Input
-                    id="set-dur"
-                    type="number"
-                    min={5}
-                    value={settings.defaultPrelimsMinutes}
-                    onChange={(e) => {
-                      setSaved(false)
-                      setSettings((s) => ({ ...s, defaultPrelimsMinutes: Number(e.target.value) }))
-                    }}
-                  />
-                </FormField>
-                <FormField label="+ Marks" htmlFor="set-pos">
-                  <Input
-                    id="set-pos"
-                    type="number"
-                    step="0.5"
-                    min={0.5}
-                    value={settings.defaultPositiveMark}
-                    onChange={(e) => {
-                      setSaved(false)
-                      setSettings((s) => ({ ...s, defaultPositiveMark: Number(e.target.value) }))
-                    }}
-                  />
-                </FormField>
-                <FormField label="\u2212 Negative mark" htmlFor="set-neg">
-                  <Input
-                    id="set-neg"
-                    type="number"
-                    step="0.01"
-                    min={0}
-                    value={settings.defaultNegativeMark}
-                    onChange={(e) => {
-                      setSaved(false)
-                      setSettings((s) => ({ ...s, defaultNegativeMark: Number(e.target.value) }))
-                    }}
-                  />
-                </FormField>
-                <FormField label="Temp password expiry (h)" htmlFor="set-exp">
-                  <Input
-                    id="set-exp"
-                    type="number"
-                    min={1}
-                    value={settings.passwordExpiryHours}
-                    onChange={(e) => {
-                      setSaved(false)
-                      setSettings((s) => ({ ...s, passwordExpiryHours: Number(e.target.value) }))
-                    }}
-                  />
-                </FormField>
-              </div>
-
-              <div className="space-y-3.5 pt-2">
-                <label className="flex items-center gap-3 text-sm text-foreground">
-                  <Checkbox
-                    checked={settings.enforceStrictTimer}
-                    onChange={(e) => {
-                      setSaved(false)
-                      setSettings((s) => ({ ...s, enforceStrictTimer: e.target.checked }))
-                    }}
-                  />
-                  Auto-submit Prelims exams when timer reaches 00:00
-                </label>
-                <label className="flex items-center gap-3 text-sm text-foreground">
-                  <Checkbox
-                    checked={settings.showExplanationsAfterSubmit}
-                    onChange={(e) => {
-                      setSaved(false)
-                      setSettings((s) => ({ ...s, showExplanationsAfterSubmit: e.target.checked }))
-                    }}
-                  />
-                  Show answer key and model explanations immediately after submission
-                </label>
-              </div>
-
-              <div className="flex justify-end border-t border-border pt-4">
-                <Button type="submit">Save settings</Button>
-              </div>
-            </form>
-          </Card>
-        )}
-
-        <Card className="space-y-5 p-6 sm:p-7">
-          <div className="flex items-start justify-between gap-3">
-            <SectionHeader
-              title="Profile activity log"
-              description="Recent actions and account updates recorded for your profile."
-            />
-            <History size={18} className="mt-1 shrink-0 text-primary" />
-          </div>
-
-          {profileActivity.length === 0 ? (
-            <p className="rounded-md border border-border bg-surface px-4 py-3 text-xs text-muted">
-              No profile activity recorded yet. Changes you make across exams, roles, attendance, or profile settings will appear here.
-            </p>
-          ) : (
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead>Action</TableHead>
-                  <TableHead>Target</TableHead>
-                  <TableHead>Category</TableHead>
-                  <TableHead>Timestamp</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {profileActivity.slice(0, 15).map((entry) => (
-                  <TableRow key={entry.id}>
-                    <TableCell className="text-sm font-medium text-foreground-strong">
-                      {entry.action}
-                    </TableCell>
-                    <TableCell className="text-xs text-muted">{entry.target}</TableCell>
-                    <TableCell>
-                      <StatusPill tone="neutral">{entry.category}</StatusPill>
-                    </TableCell>
-                    <TableCell className="text-xs text-muted">{entry.timestamp}</TableCell>
-                  </TableRow>
-                ))}
-              </TableBody>
-            </Table>
-          )}
-        </Card>
       </div>
     </AppLayout>
   )

@@ -46,6 +46,7 @@ export const RIGHTS = {
   PLATFORM_ORGS_VIEW: 'platform.orgs.view',
   PLATFORM_CATALOG_VIEW: 'platform.catalog.view',
   PLATFORM_CEILINGS_EDIT: 'platform.ceilings.edit',
+  PLATFORM_MODULE_REQUESTS_REVIEW: 'platform.module_requests.review',
   PLATFORM_ROLES_EDIT: 'platform.roles.edit',
   PLATFORM_ROLES_ASSIGN: 'platform.roles.assign',
   PLATFORM_USERS_EDIT: 'platform.users.edit',
@@ -327,6 +328,72 @@ export const RIGHT_SPECIFICATIONS: Record<string, RightSpecification> = {
     description: 'Inspect organization and per-profile governance activity logs.',
     audiences: ['super_admin', 'org_admin'],
   },
+  'platform.orgs.view': {
+    code: 'platform.orgs.view',
+    label: 'View Organizations',
+    description: 'Browse all onboarded academies, quotas, and tenant ceiling states.',
+    audiences: ['super_admin'],
+  },
+  'platform.catalog.view': {
+    code: 'platform.catalog.view',
+    label: 'View Rights Catalog',
+    description: 'Inspect platform-wide rights, modules, and reusable entitlement bundles.',
+    audiences: ['super_admin'],
+  },
+  'platform.ceilings.edit': {
+    code: 'platform.ceilings.edit',
+    label: 'Manage Organization Ceilings & Bundles',
+    description: 'Provision academies, configure module ceilings, and create or apply rights bundles.',
+    audiences: ['super_admin'],
+  },
+  'platform.module_requests.review': {
+    code: 'platform.module_requests.review',
+    label: 'Review Module Requests',
+    description: 'Approve or reject academy ceiling expansion requests from Org Admins.',
+    audiences: ['super_admin'],
+  },
+  'platform.roles.edit': {
+    code: 'platform.roles.edit',
+    label: 'Edit Platform & Tenant Roles',
+    description: 'Inspect and adjust cross-tenant role configurations and access levels.',
+    audiences: ['super_admin'],
+  },
+  'platform.roles.assign': {
+    code: 'platform.roles.assign',
+    label: 'Assign Organization Roles',
+    description: 'Grant or update organization role assignments during support interventions.',
+    audiences: ['super_admin'],
+  },
+  'platform.users.edit': {
+    code: 'platform.users.edit',
+    label: 'Manage Platform & Tenant Users',
+    description: 'Provision academy admins and update cross-tenant user directory accounts.',
+    audiences: ['super_admin'],
+  },
+  'platform.custom_modules.edit': {
+    code: 'platform.custom_modules.edit',
+    label: 'Manage Tenant Custom Modules',
+    description: 'Review and govern organization custom modules across the platform.',
+    audiences: ['super_admin'],
+  },
+  'platform.leads.view': {
+    code: 'platform.leads.view',
+    label: 'View Onboarding Leads',
+    description: 'Inspect institutional inquiry submissions and onboarding pipeline status.',
+    audiences: ['super_admin'],
+  },
+  'platform.leads.edit': {
+    code: 'platform.leads.edit',
+    label: 'Manage Onboarding Leads',
+    description: 'Update lead stages, assign owners, and log institutional follow-ups.',
+    audiences: ['super_admin'],
+  },
+  'platform.leads.erase': {
+    code: 'platform.leads.erase',
+    label: 'Erase Lead Records',
+    description: 'Permanently delete institutional lead contact records for compliance.',
+    audiences: ['super_admin'],
+  },
 }
 
 export function resolveModuleAudiencePolicy(
@@ -350,6 +417,115 @@ export function moduleAllowsRoleAudience(
   if (policy === 'both') return true
   if (policy === 'staff_only') return audience === 'staff'
   return audience === 'student'
+}
+
+export const ACTOR_DISPLAY_ORDER = ['Super Admin', 'Org Admin', 'Faculty', 'Student'] as const
+
+const AUDIENCE_LABEL_MAP: Record<string, string> = {
+  super_admin: 'Super Admin',
+  org_admin: 'Org Admin',
+  faculty: 'Faculty',
+  student: 'Student',
+}
+
+export function resolveActorsForModule(
+  moduleCode: string,
+  catalogModules?: ReadonlyArray<{
+    code?: string
+    audience_policy?: ModuleAudiencePolicy
+    levels?: ReadonlyArray<{ audience: string }>
+  }>,
+): string[] {
+  const found = new Set<string>()
+  const prefix = `${moduleCode}.`
+  for (const spec of Object.values(RIGHT_SPECIFICATIONS)) {
+    if (spec.code.startsWith(prefix)) {
+      for (const audience of spec.audiences) {
+        const label = AUDIENCE_LABEL_MAP[audience]
+        if (label) found.add(label)
+      }
+    }
+  }
+
+  if (found.size === 0) {
+    const match = catalogModules?.find((m) => m.code === moduleCode)
+    const policy = resolveModuleAudiencePolicy(match ?? { code: moduleCode })
+    if (policy === 'staff_only' || policy === 'both') {
+      found.add('Org Admin')
+      found.add('Faculty')
+    }
+    if (policy === 'student_only' || policy === 'both') {
+      found.add('Student')
+    }
+  }
+
+  return ACTOR_DISPLAY_ORDER.filter((actor) => found.has(actor))
+}
+
+export function resolveActorsForModules(
+  moduleCodes: readonly string[],
+  catalogModules?: ReadonlyArray<{
+    code?: string
+    audience_policy?: ModuleAudiencePolicy
+    levels?: ReadonlyArray<{ audience: string }>
+  }>,
+): string[] {
+  const combined = new Set<string>()
+  for (const code of moduleCodes) {
+    for (const actor of resolveActorsForModule(code, catalogModules)) {
+      combined.add(actor)
+    }
+  }
+  return ACTOR_DISPLAY_ORDER.filter((actor) => combined.has(actor))
+}
+
+export function resolveActorsForRight(
+  rightCode: string,
+  options?: {
+    audience?: string
+    isPlatform?: boolean
+    moduleCode?: string | null
+    catalogModules?: ReadonlyArray<{
+      code?: string
+      audience_policy?: ModuleAudiencePolicy
+      levels?: ReadonlyArray<{ audience: string }>
+    }>
+  },
+): string[] {
+  if (options?.isPlatform || rightCode.startsWith('platform.')) {
+    return ['Super Admin']
+  }
+
+  const spec = RIGHT_SPECIFICATIONS[rightCode]
+  if (spec) {
+    const labels = new Set<string>()
+    for (const aud of spec.audiences) {
+      if (options?.audience === 'student' && aud !== 'student') continue
+      const label = AUDIENCE_LABEL_MAP[aud]
+      if (label) labels.add(label)
+    }
+    if (labels.size > 0) {
+      return ACTOR_DISPLAY_ORDER.filter((actor) => labels.has(actor))
+    }
+  }
+
+  if (options?.audience?.toLowerCase() === 'student') {
+    return ['Student']
+  }
+
+  const inferredModule =
+    options?.moduleCode ??
+    (rightCode.includes('.') ? rightCode.slice(0, rightCode.indexOf('.')) : null)
+  if (inferredModule) {
+    const modActors = resolveActorsForModule(inferredModule, options?.catalogModules)
+    if (options?.audience?.toLowerCase() === 'staff') {
+      const staffOnly = modActors.filter((actor) => actor !== 'Student')
+      if (staffOnly.length > 0) return staffOnly
+    }
+    if (modActors.length > 0) return modActors
+  }
+
+  return ['Org Admin', 'Faculty']
 }
 
 export const ALL_TENANT_MODULE_CODES: readonly string[] = TENANT_CEILING_MODULES.map(

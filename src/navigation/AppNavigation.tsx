@@ -25,10 +25,10 @@ export function AppNavigation({
   return (
     <div className="space-y-4">
       {groups.map((group) => (
-        <div key={group.label} className="space-y-0.5">
+        <div key={group.label} className="space-y-1">
           <p
             className={cn(
-              'px-3 pb-1 text-[10px] font-semibold tracking-wider uppercase',
+              'px-3.5 pb-1.5 text-[11px] font-semibold tracking-wider uppercase',
               tone === 'brand' ? 'text-white/55' : 'text-muted',
             )}
           >
@@ -43,7 +43,7 @@ export function AppNavigation({
                 onClick={onNavigate}
                 className={({ isActive }) =>
                   cn(
-                    'flex items-center gap-3 rounded-control px-3 py-2 text-body-sm font-medium transition-colors',
+                    'flex items-center gap-3 rounded-control px-3.5 py-2 text-[15px] font-medium transition-colors',
                     tone === 'brand'
                       ? isActive
                         ? 'bg-white/18 text-white shadow-xs'
@@ -54,7 +54,7 @@ export function AppNavigation({
                   )
                 }
               >
-                <Icon size={16} aria-hidden="true" />
+                <Icon size={17} aria-hidden="true" />
                 <span className="truncate">{item.label}</span>
               </NavLink>
             )

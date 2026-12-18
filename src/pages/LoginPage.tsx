@@ -114,8 +114,8 @@ export function LoginPage() {
   return (
     <AuthShell
       activeTab="login"
-      title="Welcome back"
-      subtitle="Sign in with your organization or individual account."
+      title="Login"
+      subtitle="Sign in with your email or mobile number."
     >
       <form onSubmit={handleSubmit} className="space-y-5" noValidate>
         {sessionMessage && <Alert variant="info">{sessionMessage}</Alert>}
@@ -218,12 +218,12 @@ export function LoginPage() {
         </div>
 
         <p className="border-t border-border pt-5 text-center text-xs text-muted">
-          New learner?{' '}
+          New here?{' '}
           <Link
             to={ROUTES.SIGNUP}
             className="font-semibold text-primary hover:text-primary-dark"
           >
-            Create an individual account
+            Create a profile
           </Link>
         </p>
       </form>

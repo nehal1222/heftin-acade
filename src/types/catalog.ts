@@ -1,6 +1,8 @@
 export type RightBrief = {
   code: string
   display_name: string
+  description?: string
+  reason?: string
 }
 
 export type LevelOut = {

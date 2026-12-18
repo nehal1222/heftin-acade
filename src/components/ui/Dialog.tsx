@@ -131,12 +131,12 @@ export function Dialog({
             <div className="min-w-0">
               <h2
                 id={titleId}
-                className="text-base font-semibold text-foreground-strong"
+                className="text-xl font-bold tracking-tight text-foreground-strong"
               >
                 {title}
               </h2>
               {description && (
-                <p className="mt-1 text-xs text-muted">{description}</p>
+                <p className="mt-1.5 text-sm leading-relaxed text-muted">{description}</p>
               )}
             </div>
             <button

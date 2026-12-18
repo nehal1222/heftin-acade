@@ -1,4 +1,10 @@
 import { APP_ENV } from './env.ts'
+import {
+  EXAM_NAME_FORMAT_ERROR,
+  isValidExamName,
+  isValidPaperCode,
+  PAPER_CODE_FORMAT_ERROR,
+} from './exam-timer.ts'
 import type { MainsQuestion } from '../types/mains-exam.ts'
 
 export const ALLOWED_ANSWER_SHEET_MIME_TYPES = [
@@ -53,15 +59,44 @@ export function validateMainsExamInput(input: {
   paperCode: string
   subject: string
   durationMinutes: number
+  startAt?: string
+  dueDate?: string
   questions: readonly MainsQuestion[]
 }): Record<string, string> {
   const errors: Record<string, string> = {}
 
-  if (!input.title.trim()) errors.title = 'Enter a Mains paper title.'
-  if (!input.paperCode.trim()) errors.paperCode = 'Enter a paper code (e.g. GS-II).'
-  if (!input.subject.trim()) errors.subject = 'Enter a subject or paper theme.'
+  if (!input.title.trim()) {
+    errors.title = 'Enter a Mains paper title.'
+  } else if (!isValidExamName(input.title)) {
+    errors.title = EXAM_NAME_FORMAT_ERROR
+  }
+
+  if (!input.paperCode.trim()) {
+    errors.paperCode = 'Enter a paper code (e.g. GS-II).'
+  } else if (!isValidPaperCode(input.paperCode)) {
+    errors.paperCode = PAPER_CODE_FORMAT_ERROR
+  }
+
+  if (!input.subject.trim()) {
+    errors.subject = 'Enter a subject or paper theme.'
+  } else if (!isValidExamName(input.subject)) {
+    errors.subject = EXAM_NAME_FORMAT_ERROR
+  }
+
   if (!Number.isFinite(input.durationMinutes) || input.durationMinutes < 15) {
     errors.durationMinutes = 'Duration must be at least 15 minutes.'
+  }
+
+  if (input.startAt) {
+    const startMs = new Date(input.startAt).getTime()
+    if (Number.isNaN(startMs)) {
+      errors.startAt = 'Enter a valid start date and time.'
+    } else if (input.dueDate) {
+      const dueMs = new Date(`${input.dueDate}T23:59:59`).getTime()
+      if (!Number.isNaN(dueMs) && startMs > dueMs) {
+        errors.startAt = 'Start timer must be before the submission deadline.'
+      }
+    }
   }
 
   if (!input.questions.length) {

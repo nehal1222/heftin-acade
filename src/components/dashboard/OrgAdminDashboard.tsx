@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react'
 import { Link } from 'react-router-dom'
-import { Pencil, Plus, RefreshCw, Search, Trash2 } from 'lucide-react'
+import { Pencil, Plus, Search, Trash2 } from 'lucide-react'
 import { Alert } from '@/components/ui/Alert'
 import { AsyncState } from '@/components/ui/AsyncState'
 import { Button } from '@/components/ui/Button'
@@ -28,6 +28,7 @@ import {
   WorkspaceTabs,
 } from '@/components/dashboard/DashboardPrimitives'
 import { useAuth } from '@/contexts/useAuth'
+import { ACADEMY_ROUTES } from '@/lib/academy-routes'
 import { getApiState, type ApiStateKind } from '@/lib/api-state'
 import { getErrorMessage, getFieldErrors } from '@/lib/axios'
 import { ROUTES } from '@/lib/constants'
@@ -36,6 +37,7 @@ import { academyWorkspaceService } from '@/services/academy-workspace.service'
 import { batchService, type Batch } from '@/services/batch.service'
 import { dashboardService } from '@/services/dashboard.service'
 import { departmentService, type Department } from '@/services/department.service'
+import { moduleRequestService } from '@/services/module-request.service'
 import { userService } from '@/services/user.service'
 import type { OrgAdminOverviewData } from '@/types/dashboard'
 import type { UserSummary } from '@/types/user'
@@ -62,6 +64,7 @@ export function OrgAdminDashboard() {
   const canEditBatch = hasRight(RIGHTS.BATCHES_EDIT)
   const canDeleteBatch = hasRight(RIGHTS.BATCHES_DELETE) || access.org_admin
   const canViewCustomModules = hasRight(RIGHTS.CUSTOM_MODULES_VIEW)
+  const canRequestModules = hasRight(RIGHTS.MODULE_REQUESTS_CREATE) || access.org_admin
   const canCreateExtraAdmin =
     access.org_admin &&
     hasAllRights([
@@ -74,8 +77,8 @@ export function OrgAdminDashboard() {
 
   const [tab, setTab] = useState<OrgAdminTab>('overview')
   const [data, setData] = useState<OrgAdminOverviewData | null>(null)
+  const [openModuleRequests, setOpenModuleRequests] = useState<number>(0)
   const [state, setState] = useState<ApiStateKind | 'ready'>('loading')
-  const [isRefreshing, setIsRefreshing] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
   const [memberSearch, setMemberSearch] = useState('')
@@ -116,33 +119,35 @@ export function OrgAdminDashboard() {
   >(null)
   const [deleteLoading, setDeleteLoading] = useState(false)
 
-  const load = useCallback(
-    async (isManualRefresh = false) => {
-      if (isManualRefresh) {
-        setIsRefreshing(true)
-      } else {
-        setState('loading')
+  const load = useCallback(async () => {
+    setState('loading')
+    setError(null)
+    try {
+      const [overview, requestsPage] = await Promise.all([
+        dashboardService.loadOrgAdminOverview(rights),
+        canRequestModules
+          ? moduleRequestService
+              .listPage({
+                orgId: user?.organization?.id,
+                status: 'open',
+                limit: 1,
+              })
+              .catch(() => null)
+          : Promise.resolve(null),
+      ])
+      setData(overview)
+      if (requestsPage) {
+        setOpenModuleRequests(requestsPage.total)
       }
-      setError(null)
-      try {
-        const overview = await dashboardService.loadOrgAdminOverview(rights)
-        setData(overview)
-        setState('ready')
-        if (isManualRefresh) {
-          setNotice('Organization overview refreshed.')
-        }
-      } catch (err) {
-        const apiState = getApiState(err)
-        if (!isManualRefresh) setState(apiState)
-        if (apiState !== 'forbidden') {
-          setError(getErrorMessage(err, 'Failed to load organization overview.'))
-        }
-      } finally {
-        if (isManualRefresh) setIsRefreshing(false)
+      setState('ready')
+    } catch (err) {
+      const apiState = getApiState(err)
+      setState(apiState)
+      if (apiState !== 'forbidden') {
+        setError(getErrorMessage(err, 'Failed to load organization overview.'))
       }
-    },
-    [rights],
-  )
+    }
+  }, [rights, canRequestModules, user?.organization?.id])
 
   useEffect(() => {
     if (ceilingTier === 'empty') {
@@ -491,25 +496,12 @@ export function OrgAdminDashboard() {
           { label: 'Active batches', value: canViewBatches ? batches.filter((b) => b.is_active).length : '—' },
         ]}
         actions={
-          <>
-            {ceilingTier !== 'empty' && (
-              <Button
-                variant="outline"
-                size="sm"
-                disabled={isRefreshing}
-                onClick={() => void load(true)}
-              >
-                <RefreshCw size={14} className={`mr-1.5 ${isRefreshing ? 'animate-spin' : ''}`} />
-                {isRefreshing ? 'Refreshing...' : 'Refresh'}
-              </Button>
-            )}
-            {canCreateUser && ceilingTier !== 'empty' && (
-              <Button size="sm" onClick={openCreateUserModal}>
-                <Plus size={14} className="mr-1.5" />
-                Add User
-              </Button>
-            )}
-          </>
+          canCreateUser && ceilingTier !== 'empty' ? (
+            <Button size="sm" onClick={openCreateUserModal}>
+              <Plus size={14} className="mr-1.5" />
+              Add User
+            </Button>
+          ) : undefined
         }
       />
 
@@ -584,7 +576,7 @@ export function OrgAdminDashboard() {
                   )}
                   {canViewRoles && (
                     <QuickLinkRow
-                      label="Roles & level sliders"
+                      label="Roles & access levels"
                       description="Configure module levels and department/batch scopes"
                       to={ROUTES.ROLES}
                     />
@@ -598,7 +590,7 @@ export function OrgAdminDashboard() {
                   )}
                   {canCreateExtraAdmin && (
                     <QuickLinkRow
-                      label="Create extra admin"
+                      label="Provision staff role"
                       description="Provision Exam, Evaluation, or User Admin roles"
                       to={ROUTES.EXTRA_ADMIN}
                     />
@@ -615,6 +607,13 @@ export function OrgAdminDashboard() {
                       label="Batches"
                       description="Manage active cohorts and department assignments"
                       to={ROUTES.BATCHES}
+                    />
+                  )}
+                  {canRequestModules && (
+                    <QuickLinkRow
+                      label={`Module requests${openModuleRequests > 0 ? ` (${openModuleRequests} open)` : ''}`}
+                      description="Request additional subjects or capability modules from Platform Admin"
+                      to={ACADEMY_ROUTES.MODULE_REQUESTS}
                     />
                   )}
                 </div>

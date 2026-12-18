@@ -91,7 +91,9 @@ function toLeadItem(raw: unknown): DashboardLeadItem | null {
 const DEFAULT_PRELIMS_EXAMS: PrelimsExam[] = [
   {
     id: 'prelims-gs-04',
-    title: 'UPSC GS Paper I — Full Length Mock 04',
+    orgId: 'heftin-academy-test-org',
+    orgName: 'Heftin Academy Test Organization',
+    title: 'UPSC GS Paper I \u2014 Full Length Mock 04',
     subject: 'General Studies I',
     durationMinutes: 15,
     marksPerQuestion: 2,
@@ -140,7 +142,7 @@ const DEFAULT_PRELIMS_EXAMS: PrelimsExam[] = [
         ],
         correctIndex: 0,
         explanation:
-          'Keibul Lamjao National Park on Loktak Lake (Manipur) is the world’s only floating national park.',
+          'Keibul Lamjao National Park on Loktak Lake (Manipur) is the world\u2019s only floating national park.',
       },
       {
         id: 'q4',
@@ -155,7 +157,9 @@ const DEFAULT_PRELIMS_EXAMS: PrelimsExam[] = [
   },
   {
     id: 'prelims-polity-02',
-    title: 'Constitutional Framework — Sectional Drill 02',
+    orgId: 'heftin-academy-test-org',
+    orgName: 'Heftin Academy Test Organization',
+    title: 'Constitutional Framework \u2014 Sectional Drill 02',
     subject: 'Indian Polity',
     durationMinutes: 10,
     marksPerQuestion: 2,
@@ -188,7 +192,9 @@ const DEFAULT_PRELIMS_EXAMS: PrelimsExam[] = [
   },
   {
     id: 'prelims-csat-03',
-    title: 'CSAT Paper II — Reading & Quant Timed Set',
+    orgId: 'org-vajra-ias',
+    orgName: 'Vajra IAS Academy',
+    title: 'CSAT Paper II \u2014 Reading & Quant Timed Set',
     subject: 'CSAT',
     durationMinutes: 60,
     marksPerQuestion: 2.5,
@@ -196,6 +202,55 @@ const DEFAULT_PRELIMS_EXAMS: PrelimsExam[] = [
     scheduledFor: 'Scheduled next week',
     status: 'upcoming',
     questions: [],
+  },
+  {
+    id: 'prelims-vajra-econ-05',
+    orgId: 'org-vajra-ias',
+    orgName: 'Vajra IAS Academy',
+    title: 'Macroeconomics & Union Budget Drill 05',
+    subject: 'Indian Economy',
+    durationMinutes: 20,
+    marksPerQuestion: 2,
+    negativeMark: 0.66,
+    scheduledFor: 'Open now',
+    status: 'available',
+    questions: [
+      {
+        id: 'vj-e1',
+        subject: 'Indian Economy',
+        prompt: 'Which component forms part of the Capital Account in India\u2019s Balance of Payments?',
+        options: [
+          'Merchandise trade balance',
+          'Foreign Direct Investment (FDI)',
+          'Private remittances',
+          'Net factor income from abroad',
+        ],
+        correctIndex: 1,
+        explanation: 'FDI, FPI, and external borrowings are recorded under the Capital Account of the BoP.',
+      },
+    ],
+  },
+  {
+    id: 'prelims-sankalp-phy-01',
+    orgId: 'org-sankalp-sci',
+    orgName: 'Sankalp JEE & NEET Institute',
+    title: 'JEE Electrostatics & Optics Concept Sprint',
+    subject: 'Physics',
+    durationMinutes: 45,
+    marksPerQuestion: 4,
+    negativeMark: 1,
+    scheduledFor: 'Open now',
+    status: 'available',
+    questions: [
+      {
+        id: 'sk-p1',
+        subject: 'Physics',
+        prompt: 'If a dielectric slab (K = 4) fills a parallel plate capacitor at constant voltage, the stored energy becomes:',
+        options: ['1/4 times', '4 times', '16 times', 'Unchanged'],
+        correctIndex: 1,
+        explanation: 'At constant V, C increases K times so U = (1/2) C V^2 increases 4 times.',
+      },
+    ],
   },
 ]
 
@@ -254,8 +309,8 @@ const DEFAULT_MAINS_SUBMISSIONS: MainsSubmission[] = [
   {
     id: 'sub-101',
     studentName: 'Arjun Kumar',
-    batchName: 'Prelims & Mains 2026 — Batch A',
-    paperTitle: 'GS IV — Ethics Case Study 02',
+    batchName: 'Prelims & Mains 2026 \u2014 Batch A',
+    paperTitle: 'GS IV \u2014 Ethics Case Study 02',
     submittedAt: 'Today, 10:40 AM',
     maxMarks: 100,
     answerSheetRef: 'uploads/sheets/arjun-gs4-cs02.pdf',
@@ -270,8 +325,8 @@ const DEFAULT_MAINS_SUBMISSIONS: MainsSubmission[] = [
   {
     id: 'sub-102',
     studentName: 'Priya Sharma',
-    batchName: 'Prelims & Mains 2026 — Batch A',
-    paperTitle: 'GS I — Indian Monsoon Variability',
+    batchName: 'Prelims & Mains 2026 \u2014 Batch A',
+    paperTitle: 'GS I \u2014 Indian Monsoon Variability',
     submittedAt: 'Today, 09:15 AM',
     maxMarks: 100,
     answerSheetRef: 'uploads/sheets/priya-gs1-geo.pdf',
@@ -286,8 +341,8 @@ const DEFAULT_MAINS_SUBMISSIONS: MainsSubmission[] = [
   {
     id: 'sub-103',
     studentName: 'Rahul Verma',
-    batchName: 'Foundation 2026 — Batch B',
-    paperTitle: 'GS II — Cooperative Federalism',
+    batchName: 'Foundation 2026 \u2014 Batch B',
+    paperTitle: 'GS II \u2014 Cooperative Federalism',
     submittedAt: 'Yesterday',
     maxMarks: 100,
     answerSheetRef: 'uploads/sheets/rahul-gs2-fed.pdf',
@@ -387,35 +442,51 @@ export const dashboardService = {
     return next
   },
 
-  getPrelimsExams(): PrelimsExam[] {
+  getPrelimsExams(orgId?: string): PrelimsExam[] {
     const baseExams = readStore<PrelimsExam[]>(KEYS.PRELIMS_EXAMS, DEFAULT_PRELIMS_EXAMS)
+    const defaultsById = new Map(DEFAULT_PRELIMS_EXAMS.map((e) => [e.id, e]))
+    const normalized = baseExams.map((exam) => {
+      const def = defaultsById.get(exam.id)
+      return {
+        ...exam,
+        orgId: exam.orgId || def?.orgId || 'heftin-academy-test-org',
+        orgName: exam.orgName || def?.orgName || 'Heftin Academy Test Organization',
+      }
+    })
     const scores = readStore<Record<string, PrelimsExam['lastScore']>>(KEYS.PRELIMS_SCORES, {})
-    return baseExams.map((exam) => {
+    const hydrated = normalized.map((exam) => {
       const saved = scores[exam.id]
       if (!saved) return exam
       return {
         ...exam,
-        status: 'completed',
+        status: 'completed' as const,
         lastScore: saved,
       }
     })
+    if (!orgId || orgId === 'all') return hydrated
+    return hydrated.filter((exam) => (exam.orgId || 'heftin-academy-test-org') === orgId)
   },
 
-  savePrelimsExam(exam: PrelimsExam): PrelimsExam[] {
-    const current = readStore<PrelimsExam[]>(KEYS.PRELIMS_EXAMS, DEFAULT_PRELIMS_EXAMS)
-    const exists = current.some((item) => item.id === exam.id)
+  savePrelimsExam(exam: PrelimsExam, filterOrgId?: string): PrelimsExam[] {
+    const current = dashboardService.getPrelimsExams()
+    const normalized: PrelimsExam = {
+      ...exam,
+      orgId: exam.orgId || 'heftin-academy-test-org',
+      orgName: exam.orgName || 'Heftin Academy Test Organization',
+    }
+    const exists = current.some((item) => item.id === normalized.id)
     const next = exists
-      ? current.map((item) => (item.id === exam.id ? exam : item))
-      : [exam, ...current]
+      ? current.map((item) => (item.id === normalized.id ? normalized : item))
+      : [normalized, ...current]
     writeStore(KEYS.PRELIMS_EXAMS, next)
-    return dashboardService.getPrelimsExams()
+    return dashboardService.getPrelimsExams(filterOrgId)
   },
 
-  deletePrelimsExam(examId: string): PrelimsExam[] {
-    const current = readStore<PrelimsExam[]>(KEYS.PRELIMS_EXAMS, DEFAULT_PRELIMS_EXAMS)
+  deletePrelimsExam(examId: string, filterOrgId?: string): PrelimsExam[] {
+    const current = dashboardService.getPrelimsExams()
     const next = current.filter((item) => item.id !== examId)
     writeStore(KEYS.PRELIMS_EXAMS, next)
-    return dashboardService.getPrelimsExams()
+    return dashboardService.getPrelimsExams(filterOrgId)
   },
 
   recordPrelimsScore(examId: string, result: NonNullable<PrelimsExam['lastScore']>): PrelimsExam[] {

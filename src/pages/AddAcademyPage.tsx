@@ -1,10 +1,12 @@
 import { useEffect, useState, type FormEvent } from 'react'
 import { useNavigate } from 'react-router-dom'
+import { CheckCircle2 } from 'lucide-react'
 import { AppLayout } from '@/layouts/AppLayout'
 import { Alert } from '@/components/ui/Alert'
 import { Button } from '@/components/ui/Button'
 import { Card } from '@/components/ui/Card'
 import { Checkbox } from '@/components/ui/Checkbox'
+import { Dialog } from '@/components/ui/Dialog'
 import { FormField } from '@/components/ui/FormField'
 import { Input } from '@/components/ui/Input'
 import { Select } from '@/components/ui/Select'
@@ -12,6 +14,12 @@ import { SectionHeader, WorkspaceHeader } from '@/components/dashboard/Dashboard
 import { useAuth } from '@/contexts/useAuth'
 import { getErrorMessage, getFieldErrors } from '@/lib/axios'
 import { ROUTES } from '@/lib/constants'
+import {
+  isValidIndianMobile,
+  MOBILE_FORMAT_ERROR,
+  MOBILE_FORMAT_HINT,
+  normalizeIndianMobile,
+} from '@/lib/mobile'
 import { academyWorkspaceService } from '@/services/academy-workspace.service'
 import { catalogService } from '@/services/catalog.service'
 import { organizationService } from '@/services/organization.service'
@@ -60,6 +68,7 @@ export function AddAcademyPage() {
     admin_employee_id: '',
   })
   const [submitting, setSubmitting] = useState(false)
+  const [reviewOpen, setReviewOpen] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({})
 
@@ -73,7 +82,7 @@ export function AddAcademyPage() {
     )
   }
 
-  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
+  function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     setError(null)
     setFieldErrors({})
@@ -90,6 +99,21 @@ export function AddAcademyPage() {
       setFieldErrors({ slug: 'Use lowercase letters, numbers, and single hyphens only.' })
       return
     }
+    if (!isValidIndianMobile(form.admin_mobile)) {
+      setFieldErrors({ mobile: MOBILE_FORMAT_ERROR })
+      return
+    }
+
+    setReviewOpen(true)
+  }
+
+  async function confirmProvisionAcademy() {
+    setError(null)
+    setFieldErrors({})
+
+    const name = form.name.trim()
+    const slug = form.slug.trim()
+    const email = form.admin_email.trim()
 
     setSubmitting(true)
     try {
@@ -101,7 +125,7 @@ export function AddAcademyPage() {
           display_name: form.admin_name.trim() || `${name} Admin`,
           email,
           password: form.admin_password,
-          mobile: form.admin_mobile.trim() || null,
+          mobile: normalizeIndianMobile(form.admin_mobile),
           employee_id: form.admin_employee_id.trim() || null,
         },
       })
@@ -139,8 +163,10 @@ export function AddAcademyPage() {
         category: 'organization',
       })
 
+      setReviewOpen(false)
       navigate(ROUTES.PLATFORM)
     } catch (err) {
+      setReviewOpen(false)
       setFieldErrors(getFieldErrors(err))
       setError(getErrorMessage(err, 'Failed to create academy.'))
     } finally {
@@ -252,12 +278,28 @@ export function AddAcademyPage() {
                   required
                 />
               </FormField>
-              <FormField label="Mobile (optional)" htmlFor="add-adm-mobile">
+              <FormField
+                label="Mobile (optional)"
+                htmlFor="add-adm-mobile"
+                error={fieldErrors['org_admin.mobile'] ?? fieldErrors.mobile}
+                hint={MOBILE_FORMAT_HINT}
+              >
                 <Input
                   id="add-adm-mobile"
-                  placeholder="+91 98..."
+                  type="tel"
+                  placeholder="+91 98100 10001"
                   value={form.admin_mobile}
-                  onChange={(e) => setForm((p) => ({ ...p, admin_mobile: e.target.value }))}
+                  onChange={(e) => {
+                    const val = e.target.value
+                    setForm((p) => ({ ...p, admin_mobile: val }))
+                    if (fieldErrors.mobile || fieldErrors['org_admin.mobile']) {
+                      setFieldErrors((prev) => ({
+                        ...prev,
+                        mobile: '',
+                        'org_admin.mobile': '',
+                      }))
+                    }
+                  }}
                 />
               </FormField>
             </div>
@@ -303,6 +345,119 @@ export function AddAcademyPage() {
           </div>
         </form>
       </div>
+
+      <Dialog
+        open={reviewOpen}
+        onClose={() => {
+          if (!submitting) setReviewOpen(false)
+        }}
+        title="Review academy details before provisioning"
+        description="Recheck the academy, primary administrator, and initial module ceiling below."
+        className="max-w-2xl"
+      >
+        <div className="space-y-5">
+          <div className="grid gap-4 sm:grid-cols-2">
+            <div className="rounded-lg border border-border bg-surface p-4 space-y-3">
+              <p className="text-xs font-semibold uppercase tracking-wide text-primary">
+                Academy Profile
+              </p>
+              <dl className="space-y-2.5">
+                <div>
+                  <dt className="text-xs font-medium text-muted">Academy name</dt>
+                  <dd className="mt-0.5 text-base font-semibold text-foreground-strong">
+                    {form.name.trim()}
+                  </dd>
+                </div>
+                <div className="flex flex-wrap gap-6">
+                  <div>
+                    <dt className="text-xs font-medium text-muted">URL slug</dt>
+                    <dd className="mt-0.5 font-mono text-sm font-medium text-foreground">
+                      {form.slug.trim()}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt className="text-xs font-medium text-muted">Type</dt>
+                    <dd className="mt-0.5 inline-flex rounded-full border border-primary/25 bg-primary-soft/30 px-2.5 py-0.5 text-xs font-semibold capitalize text-primary-dark">
+                      {form.org_type}
+                    </dd>
+                  </div>
+                </div>
+              </dl>
+            </div>
+
+            <div className="rounded-lg border border-border bg-surface p-4 space-y-3">
+              <p className="text-xs font-semibold uppercase tracking-wide text-primary">
+                Primary Administrator
+              </p>
+              <dl className="space-y-2.5">
+                <div>
+                  <dt className="text-xs font-medium text-muted">Display name</dt>
+                  <dd className="mt-0.5 text-base font-semibold text-foreground-strong">
+                    {form.admin_name.trim() || `${form.name.trim()} Admin`}
+                  </dd>
+                </div>
+                <div>
+                  <dt className="text-xs font-medium text-muted">Email address</dt>
+                  <dd className="mt-0.5 break-all text-sm font-medium text-foreground">
+                    {form.admin_email.trim()}
+                  </dd>
+                </div>
+                <div>
+                  <dt className="text-xs font-medium text-muted">Mobile number</dt>
+                  <dd className="mt-0.5 text-sm text-foreground">
+                    {normalizeIndianMobile(form.admin_mobile) || 'Not provided'}
+                  </dd>
+                </div>
+              </dl>
+            </div>
+          </div>
+
+          <div className="rounded-lg border border-border bg-surface p-4">
+            <p className="text-xs font-semibold uppercase tracking-wide text-primary">
+              Initial Module Ceiling ({selectedModules.length})
+            </p>
+            <div className="mt-2.5 flex flex-wrap gap-2">
+              {selectedModules.length === 0 ? (
+                <span className="text-sm text-muted">No initial modules selected</span>
+              ) : (
+                selectedModules.map((code) => {
+                  const modName =
+                    catalogModules.find((m) => m.code === code)?.display_name ?? code
+                  return (
+                    <span
+                      key={code}
+                      className="rounded-full border border-primary/25 bg-card px-3 py-1 text-sm font-medium text-foreground-strong"
+                    >
+                      {modName}
+                    </span>
+                  )
+                })
+              )}
+            </div>
+          </div>
+
+          <div className="flex flex-wrap justify-end gap-3 border-t border-border pt-4">
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => setReviewOpen(false)}
+              disabled={submitting}
+              className="px-4 py-2 text-sm"
+            >
+              Back to edit
+            </Button>
+            <Button
+              type="button"
+              onClick={() => void confirmProvisionAcademy()}
+              loading={submitting}
+              className="px-5 py-2 text-sm"
+            >
+              <CheckCircle2 size={16} className="mr-1.5" />
+              Verify &amp; provision academy
+            </Button>
+          </div>
+        </div>
+      </Dialog>
     </AppLayout>
   )
 }

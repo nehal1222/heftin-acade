@@ -97,6 +97,34 @@ export function summarizeAttendance(records: AttendanceRecord[]): AttendanceSumm
   return { totalSessions, present, late, absent, attendanceRate, records }
 }
 
+export function getAttendanceRateTone(
+  rate: number,
+  totalSessions: number,
+): { textClass: string; badgeClass: string } {
+  if (totalSessions <= 0) {
+    return {
+      textClass: 'text-muted',
+      badgeClass: 'border-border bg-surface text-muted',
+    }
+  }
+  if (rate > 75) {
+    return {
+      textClass: 'text-emerald-600',
+      badgeClass: 'border-emerald-200 bg-emerald-50 text-emerald-700',
+    }
+  }
+  if (rate === 75) {
+    return {
+      textClass: 'text-orange-600',
+      badgeClass: 'border-orange-200 bg-orange-50 text-orange-700',
+    }
+  }
+  return {
+    textClass: 'text-red-600',
+    badgeClass: 'border-red-200 bg-red-50 text-red-700',
+  }
+}
+
 export const attendanceService = {
   async listAttendance(params?: AttendanceListParams): Promise<AttendanceRecord[]> {
     if (isDevSession()) {

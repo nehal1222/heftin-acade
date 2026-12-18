@@ -13,11 +13,14 @@ export interface MainsQuestion {
 
 export interface MainsExam {
   id: string
+  orgId?: string
+  orgName?: string
   title: string
   paperCode: string
   subject: string
   durationMinutes: number
   totalMarks: number
+  startAt?: string
   dueDate: string
   instructions: string
   status: MainsExamStatus
@@ -36,6 +39,8 @@ export interface AnswerSheetFile {
 
 export interface MainsSubmission {
   id: string
+  orgId?: string
+  orgName?: string
   examId: string
   studentId: string
   studentName: string

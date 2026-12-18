@@ -14,7 +14,9 @@ const SUBMISSIONS_KEY = 'heftin_mains_submissions_v1'
 const SEED_MAINS_EXAMS: MainsExam[] = [
   {
     id: 'mains-gs2-polity-01',
-    title: 'UPSC CSE Mains — GS Paper II Full Answer Writing Drill',
+    orgId: 'heftin-academy-test-org',
+    orgName: 'Heftin Academy Test Organization',
+    title: 'UPSC CSE Mains \u2014 GS Paper II Full Answer Writing Drill',
     paperCode: 'GS-II',
     subject: 'Governance, Constitution & Polity',
     durationMinutes: 90,
@@ -39,7 +41,7 @@ const SEED_MAINS_EXAMS: MainsExam[] = [
         id: 'mq-gs2-2',
         subject: 'Federalism',
         prompt:
-          'Cooperative federalism and competitive federalism are two sides of the same coin in India’s fiscal architecture. Discuss with reference to the Finance Commission and GST Council.',
+          'Cooperative federalism and competitive federalism are two sides of the same coin in India\u2019s fiscal architecture. Discuss with reference to the Finance Commission and GST Council.',
         maxMarks: 15,
         wordLimit: 250,
         modelPoints:
@@ -59,7 +61,9 @@ const SEED_MAINS_EXAMS: MainsExam[] = [
   },
   {
     id: 'mains-gs4-ethics-02',
-    title: 'UPSC CSE Mains — GS Paper IV Ethics & Case Study Evaluation',
+    orgId: 'org-vajra-ias',
+    orgName: 'Vajra IAS Academy',
+    title: 'UPSC CSE Mains \u2014 GS Paper IV Ethics & Case Study Evaluation',
     paperCode: 'GS-IV',
     subject: 'Ethics, Integrity & Aptitude',
     durationMinutes: 60,
@@ -97,6 +101,8 @@ const SEED_MAINS_EXAMS: MainsExam[] = [
 const SEED_SUBMISSIONS: MainsSubmission[] = [
   {
     id: 'msub-demo-1',
+    orgId: 'heftin-academy-test-org',
+    orgName: 'Heftin Academy Test Organization',
     examId: 'mains-gs2-polity-01',
     studentId: 'dev-student',
     studentName: 'Arjun Kumar',
@@ -126,6 +132,8 @@ const SEED_SUBMISSIONS: MainsSubmission[] = [
   },
   {
     id: 'msub-demo-2',
+    orgId: 'org-vajra-ias',
+    orgName: 'Vajra IAS Academy',
     examId: 'mains-gs4-ethics-02',
     studentId: 'dev-individual',
     studentName: 'Meera Nair',
@@ -178,7 +186,15 @@ function readLocalExams(): MainsExam[] {
     writeJson(EXAMS_KEY, SEED_MAINS_EXAMS)
     return SEED_MAINS_EXAMS
   }
-  return stored
+  const defaultsById = new Map(SEED_MAINS_EXAMS.map((e) => [e.id, e]))
+  return stored.map((exam) => {
+    const def = defaultsById.get(exam.id)
+    return {
+      ...exam,
+      orgId: exam.orgId || def?.orgId || 'heftin-academy-test-org',
+      orgName: exam.orgName || def?.orgName || 'Heftin Academy Test Organization',
+    }
+  })
 }
 
 function readLocalSubmissions(): MainsSubmission[] {
@@ -187,12 +203,19 @@ function readLocalSubmissions(): MainsSubmission[] {
     writeJson(SUBMISSIONS_KEY, SEED_SUBMISSIONS)
     return SEED_SUBMISSIONS
   }
-  return stored
+  const defaultsById = new Map(SEED_SUBMISSIONS.map((s) => [s.id, s]))
+  return stored.map((sub) => {
+    const def = defaultsById.get(sub.id)
+    return {
+      ...sub,
+      orgId: sub.orgId || def?.orgId || 'heftin-academy-test-org',
+      orgName: sub.orgName || def?.orgName || 'Heftin Academy Test Organization',
+    }
+  })
 }
 
 function fileToPreviewUrl(file: File): Promise<string | undefined> {
   return new Promise((resolve) => {
-    // Persist small images as data URLs for reliable local preview; avoid bloating localStorage for huge files
     if (file.type.startsWith('image/') && file.size <= 750 * 1024) {
       const reader = new FileReader()
       reader.onload = () => resolve(typeof reader.result === 'string' ? reader.result : undefined)
@@ -209,12 +232,15 @@ function fileToPreviewUrl(file: File): Promise<string | undefined> {
 }
 
 export const mainsExamService = {
-  async listExams(): Promise<MainsExam[]> {
+  async listExams(orgId?: string): Promise<MainsExam[]> {
     if (developmentAuthService.shouldUseLocalStore(getAccessToken())) {
-      return readLocalExams()
+      const all = readLocalExams()
+      if (!orgId || orgId === 'all') return all
+      return all.filter((exam) => (exam.orgId || 'heftin-academy-test-org') === orgId)
     }
     const { data } = await api.get<{ data?: MainsExam[]; items?: MainsExam[] } | MainsExam[]>(
       '/mains-exams/',
+      orgId && orgId !== 'all' ? { params: { organization_id: orgId } } : undefined,
     )
     if (Array.isArray(data)) return data
     return data.data ?? data.items ?? []
@@ -223,6 +249,8 @@ export const mainsExamService = {
   async saveExam(exam: Omit<MainsExam, 'totalMarks' | 'createdAt'> & { createdAt?: string }): Promise<MainsExam> {
     const normalized: MainsExam = {
       ...exam,
+      orgId: exam.orgId || 'heftin-academy-test-org',
+      orgName: exam.orgName || 'Heftin Academy Test Organization',
       totalMarks: calculateMainsTotalMarks(exam.questions),
       createdAt: exam.createdAt ?? new Date().toISOString(),
     }
@@ -253,19 +281,27 @@ export const mainsExamService = {
     await api.delete(`/mains-exams/${examId}`)
   },
 
-  async listSubmissions(examId?: string): Promise<MainsSubmission[]> {
+  async listSubmissions(examId?: string, orgId?: string): Promise<MainsSubmission[]> {
     if (developmentAuthService.shouldUseLocalStore(getAccessToken())) {
-      const all = readLocalSubmissions()
+      let all = readLocalSubmissions()
+      if (orgId && orgId !== 'all') {
+        all = all.filter((sub) => (sub.orgId || 'heftin-academy-test-org') === orgId)
+      }
       return examId ? all.filter((sub) => sub.examId === examId) : all
     }
     const url = examId ? `/mains-exams/${examId}/submissions` : '/mains-exams/submissions'
-    const { data } = await api.get<{ data?: MainsSubmission[]; items?: MainsSubmission[] } | MainsSubmission[]>(url)
+    const { data } = await api.get<{ data?: MainsSubmission[]; items?: MainsSubmission[] } | MainsSubmission[]>(
+      url,
+      orgId && orgId !== 'all' ? { params: { organization_id: orgId } } : undefined,
+    )
     if (Array.isArray(data)) return data
     return data.data ?? data.items ?? []
   },
 
   async submitAnswerSheets(params: {
     examId: string
+    orgId?: string
+    orgName?: string
     studentId: string
     studentName: string
     studentEmail: string
@@ -291,6 +327,8 @@ export const mainsExamService = {
 
       const submission: MainsSubmission = {
         id: `msub-${Date.now()}`,
+        orgId: params.orgId || 'heftin-academy-test-org',
+        orgName: params.orgName || 'Heftin Academy Test Organization',
         examId: params.examId,
         studentId: params.studentId,
         studentName: params.studentName,

@@ -29,8 +29,14 @@ import { PyqExplorer } from '@/components/learning/PyqExplorer'
 import { useAuth } from '@/contexts/useAuth'
 import { ACADEMY_ROUTES } from '@/lib/academy-routes'
 import { computeSubjectAccuracy, scorePrelimsAttempt } from '@/lib/dashboard-view'
+import {
+  formatCountdown,
+  formatExamStartDateTime,
+  resolvePrelimsEffectiveStatus,
+} from '@/lib/exam-timer'
 import { getCeilingTier, RIGHTS } from '@/lib/rights'
 import { academyWorkspaceService } from '@/services/academy-workspace.service'
+import { getAttendanceRateTone } from '@/services/attendance.service'
 import { batchAccessService } from '@/services/batch-access.service'
 import { dashboardService } from '@/services/dashboard.service'
 import { formatFileSize, materialService } from '@/services/material.service'
@@ -93,7 +99,12 @@ export function StudentDashboard() {
     user?.organization?.display_name,
     user?.organization?.name,
   ])
-  const [exams, setExams] = useState<PrelimsExam[]>(() => dashboardService.getPrelimsExams())
+  const tenantOrgId = user?.organization?.id ?? 'heftin-academy-test-org'
+  const [exams, setExams] = useState<PrelimsExam[]>(() =>
+    dashboardService.getPrelimsExams(
+      isIndividual || user?.access?.heftin_admin ? undefined : tenantOrgId,
+    ),
+  )
   const [attempts, setAttempts] = useState<PrelimsAttemptRecord[]>(() =>
     dashboardService.getStudentAttemptHistory(),
   )
@@ -113,6 +124,21 @@ export function StudentDashboard() {
   const [activeMaterial, setActiveMaterial] = useState<StudyMaterialItem | null>(null)
   const [noteDraft, setNoteDraft] = useState('')
   const [noteSaved, setNoteSaved] = useState(false)
+  const [nowMs, setNowMs] = useState(() => Date.now())
+
+  useEffect(() => {
+    const hasPendingStart = exams.some(
+      (exam) =>
+        exam.startAt &&
+        exam.status !== 'completed' &&
+        new Date(exam.startAt).getTime() > nowMs,
+    )
+    if (!hasPendingStart) return
+    const timer = window.setInterval(() => {
+      setNowMs(Date.now())
+    }, 1000)
+    return () => window.clearInterval(timer)
+  }, [exams, nowMs])
 
   // Prelims exam runner
   const [activeExam, setActiveExam] = useState<PrelimsExam | null>(null)
@@ -192,11 +218,12 @@ export function StudentDashboard() {
   const filteredExams = useMemo(
     () =>
       exams.filter((exam) => {
+        const effectiveStatus = resolvePrelimsEffectiveStatus(exam, nowMs)
         if (examFilter === 'all') return true
-        if (examFilter === 'available') return exam.status === 'available'
-        return exam.status === 'completed'
+        if (examFilter === 'available') return effectiveStatus === 'available'
+        return effectiveStatus === 'completed'
       }),
-    [exams, examFilter],
+    [exams, examFilter, nowMs],
   )
 
   const filteredMaterials = useMemo(() => {
@@ -270,23 +297,32 @@ export function StudentDashboard() {
   ]
 
   const currentQuestion = activeExam ? activeExam.questions[questionIndex] : null
+  const attendanceTone = getAttendanceRateTone(
+    attendanceSummary.attendanceRate,
+    attendanceSummary.totalSessions,
+  )
 
   return (
     <div className="mx-auto max-w-6xl space-y-6">
       <WorkspaceHeader
         initials={initials || 'ST'}
         title={user?.full_name || 'Learner'}
-        subtitle={`${user?.organization?.display_name || user?.organization?.name || 'Individual Learner'} · Target: ${displayTarget}`}
+        subtitle={`${user?.organization?.display_name || user?.organization?.name || 'Student Profile'} \u00b7 Target: ${displayTarget}`}
         meta={[
-          { label: 'Available prelims', value: exams.filter((e) => e.status === 'available').length },
+          {
+            label: 'Available prelims',
+            value: exams.filter((e) => resolvePrelimsEffectiveStatus(e, nowMs) === 'available')
+              .length,
+          },
           { label: 'Completed attempts', value: attempts.length || completedExams.length },
-          { label: 'Average accuracy', value: avgAccuracy !== null ? `${avgAccuracy}%` : '—' },
+          { label: 'Average accuracy', value: avgAccuracy !== null ? `${avgAccuracy}%` : '\u2014' },
           {
             label: 'Attendance',
             value:
               attendanceSummary.totalSessions > 0
                 ? `${attendanceSummary.attendanceRate}% (${attendanceSummary.present}/${attendanceSummary.totalSessions})`
-                : '—',
+                : '\u2014',
+            valueClassName: attendanceTone.textClass,
           },
         ]}
       />
@@ -389,44 +425,57 @@ export function StudentDashboard() {
                       </TableRow>
                     </TableHeader>
                     <TableBody>
-                      {filteredExams.map((exam) => (
-                        <TableRow key={exam.id}>
-                          <TableCell>
-                            <p className="font-medium text-foreground-strong">{exam.title}</p>
-                            <p className="text-xs text-muted">
-                              {exam.subject} · {exam.questions.length} Qs · {exam.scheduledFor}
-                            </p>
-                          </TableCell>
-                          <TableCell className="text-xs text-muted">
-                            {exam.durationMinutes} min · +{exam.marksPerQuestion} / −{exam.negativeMark}
-                          </TableCell>
-                          <TableCell>
-                            {exam.status === 'completed' && exam.lastScore ? (
-                              <StatusPill tone="active">
-                                {exam.lastScore.score} / {exam.lastScore.maxScore}
-                              </StatusPill>
-                            ) : exam.status === 'available' ? (
-                              <StatusPill tone="warning">Available</StatusPill>
-                            ) : (
-                              <StatusPill tone="neutral">Scheduled</StatusPill>
-                            )}
-                          </TableCell>
-                          <TableCell className="text-right">
-                            <Button
-                              size="sm"
-                              variant={exam.status === 'available' ? 'primary' : 'outline'}
-                              disabled={exam.questions.length === 0}
-                              onClick={() => startExam(exam)}
-                            >
-                              {exam.status === 'completed'
-                                ? 'Reattempt'
-                                : exam.status === 'available'
-                                  ? 'Start test'
-                                  : 'Scheduled'}
-                            </Button>
-                          </TableCell>
-                        </TableRow>
-                      ))}
+                      {filteredExams.map((exam) => {
+                        const effectiveStatus = resolvePrelimsEffectiveStatus(exam, nowMs)
+                        const countdown = formatCountdown(exam.startAt, nowMs)
+                        const lockedByTimer =
+                          effectiveStatus === 'upcoming' && !countdown.hasStarted
+
+                        return (
+                          <TableRow key={exam.id}>
+                            <TableCell>
+                              <p className="font-medium text-foreground-strong">{exam.title}</p>
+                              <p className="text-xs text-muted">
+                                {exam.subject} {'\u00b7'} {exam.questions.length} Qs {'\u00b7'}{' '}
+                                {exam.scheduledFor}
+                              </p>
+                              {lockedByTimer && exam.startAt && (
+                                <p className="mt-0.5 text-[11px] font-medium text-amber-700">
+                                  {countdown.label} ({formatExamStartDateTime(exam.startAt)})
+                                </p>
+                              )}
+                            </TableCell>
+                            <TableCell className="text-xs text-muted">
+                              {exam.durationMinutes} min {'\u00b7'} +{exam.marksPerQuestion} / {'\u2212'}{exam.negativeMark}
+                            </TableCell>
+                            <TableCell>
+                              {effectiveStatus === 'completed' && exam.lastScore ? (
+                                <StatusPill tone="active">
+                                  {exam.lastScore.score} / {exam.lastScore.maxScore}
+                                </StatusPill>
+                              ) : effectiveStatus === 'available' ? (
+                                <StatusPill tone="warning">Available</StatusPill>
+                              ) : (
+                                <StatusPill tone="neutral">Scheduled</StatusPill>
+                              )}
+                            </TableCell>
+                            <TableCell className="text-right">
+                              <Button
+                                size="sm"
+                                variant={effectiveStatus === 'available' ? 'primary' : 'outline'}
+                                disabled={exam.questions.length === 0 || effectiveStatus === 'upcoming'}
+                                onClick={() => startExam(exam)}
+                              >
+                                {effectiveStatus === 'completed'
+                                  ? 'Reattempt'
+                                  : effectiveStatus === 'available'
+                                    ? 'Start test'
+                                    : countdown.label || 'Scheduled'}
+                              </Button>
+                            </TableCell>
+                          </TableRow>
+                        )
+                      })}
                     </TableBody>
                   </Table>
                 )}
@@ -571,10 +620,15 @@ export function StudentDashboard() {
                         <CalendarCheck2 size={16} className="text-primary" />
                         <div>
                           <p className="text-sm font-semibold text-foreground-strong">
-                            Cohort Attendance: {attendanceSummary.attendanceRate}%
+                            Cohort Attendance:{' '}
+                            <span
+                              className={`inline-flex rounded-full border px-2 py-0.5 text-xs font-semibold tabular-nums ${attendanceTone.badgeClass}`}
+                            >
+                              {attendanceSummary.attendanceRate}%
+                            </span>
                           </p>
                           <p className="text-xs text-muted">
-                            {attendanceSummary.present} present · {attendanceSummary.late} late ·{' '}
+                            {attendanceSummary.present} present {'\u00b7'} {attendanceSummary.late} late {'\u00b7'}{' '}
                             {attendanceSummary.absent} absent across {attendanceSummary.totalSessions} sessions
                           </p>
                         </div>
@@ -583,7 +637,7 @@ export function StudentDashboard() {
                         to={ACADEMY_ROUTES.SETTINGS}
                         className="text-xs font-semibold text-primary hover:underline"
                       >
-                        View full attendance in Profile →
+                        View full attendance in Profile {'\u2192'}
                       </Link>
                     </div>
                   </div>
@@ -638,7 +692,7 @@ export function StudentDashboard() {
           <div className="space-y-5">
             <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-border bg-surface px-3 py-2 text-xs">
               <span className="font-medium text-foreground-strong">
-                Question {questionIndex + 1} of {activeExam.questions.length} · {currentQuestion.subject}
+                Question {questionIndex + 1} of {activeExam.questions.length} {'\u00b7'} {currentQuestion.subject}
               </span>
               <span className="inline-flex items-center gap-1.5 font-mono font-semibold text-primary">
                 <Clock size={14} />
@@ -779,7 +833,7 @@ export function StudentDashboard() {
               <MetricCard label="Accuracy" value={`${result.accuracyPercent}%`} />
               <MetricCard
                 label="Breakdown"
-                value={`${result.correctCount}✓ · ${result.incorrectCount}✗ · ${result.unansweredCount}–`}
+                value={`${result.correctCount}\u2713 \u00b7 ${result.incorrectCount}\u2717 \u00b7 ${result.unansweredCount}\u2013`}
               />
             </div>
 
@@ -791,7 +845,7 @@ export function StudentDashboard() {
                   <div key={q.id} className="rounded-md border border-border bg-surface p-3.5 text-xs">
                     <div className="flex items-center justify-between gap-2">
                       <span className="font-semibold text-foreground-strong">
-                        Question {idx + 1} · {q.subject}
+                        Question {idx + 1} {'\u00b7'} {q.subject}
                       </span>
                       <StatusPill
                         tone={isCorrect ? 'active' : chosen === undefined ? 'neutral' : 'warning'}

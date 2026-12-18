@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback, useMemo } from 'react'
+import { useState, useEffect, useCallback, useMemo, type FormEvent } from 'react'
 import { useNavigate } from 'react-router-dom'
 import {
   Plus,
@@ -12,9 +12,12 @@ import {
   Trash2,
   X,
   AlertTriangle,
+  Package,
 } from 'lucide-react'
 import { AppLayout } from '@/layouts/AppLayout'
 import { Button } from '@/components/ui/Button'
+import { Dialog } from '@/components/ui/Dialog'
+import { FormField } from '@/components/ui/FormField'
 import { Input } from '@/components/ui/Input'
 import { Alert } from '@/components/ui/Alert'
 import { Spinner } from '@/components/ui/Spinner'
@@ -33,8 +36,15 @@ import {
   isRevisionConflictError,
 } from '@/services/organization.service'
 import { catalogService } from '@/services/catalog.service'
+import { moduleBundleService } from '@/services/module-bundle.service'
 import { resolveModuleGroups } from '@/services/org-normalizers'
 import { getErrorMessage, getFieldErrors } from '@/lib/axios'
+import {
+  isValidIndianMobile,
+  MOBILE_FORMAT_ERROR,
+  MOBILE_FORMAT_HINT,
+  normalizeIndianMobile,
+} from '@/lib/mobile'
 import { getApiState, type ApiStateKind } from '@/lib/api-state'
 import { useAuth } from '@/contexts/useAuth'
 import {
@@ -45,10 +55,11 @@ import {
   type OrganizationOut,
   type OrgCreate,
   type CeilingOut,
+  type ApplyBundleMode,
 } from '@/types/organization'
 import type { ModuleOut } from '@/types/catalog'
+import type { BundleOut } from '@/types/module-bundle'
 import { ROUTES } from '@/lib/constants'
-import { ENTITLEMENT_BUNDLES } from '@/lib/entitlement-bundles'
 import { RIGHTS } from '@/lib/rights'
 
 const UNTICK_WARNING_MESSAGE =
@@ -58,15 +69,24 @@ const REVISION_CONFLICT_MESSAGE =
   'Another admin updated this ceiling (409 revision_conflict). Reload the latest revision before saving.'
 
 export function PlatformPage() {
-  const { access, hasAllRights } = useAuth()
+  const { access, hasAllRights, hasRight } = useAuth()
   const navigate = useNavigate()
   const isHeftinAdmin = access?.heftin_admin === true
+  const canEditCeilings = hasRight(RIGHTS.PLATFORM_CEILINGS_EDIT)
   const canManageOrganizationAccess = hasAllRights([
     RIGHTS.PLATFORM_ORGS_VIEW,
     RIGHTS.PLATFORM_ROLES_EDIT,
     RIGHTS.PLATFORM_ROLES_ASSIGN,
     RIGHTS.PLATFORM_USERS_EDIT,
   ])
+
+  const [activeBundles, setActiveBundles] = useState<BundleOut[]>([])
+  const [bundleApplyMode, setBundleApplyMode] = useState<ApplyBundleMode>('replace')
+  const [applyingBundleId, setApplyingBundleId] = useState<string | null>(null)
+  const [saveAsBundleOpen, setSaveAsBundleOpen] = useState(false)
+  const [saveBundleName, setSaveBundleName] = useState('')
+  const [saveBundleDesc, setSaveBundleDesc] = useState('')
+  const [savingAsBundle, setSavingAsBundle] = useState(false)
 
   const [orgs, setOrgs] = useState<OrganizationOut[]>([])
   const [searchQuery, setSearchQuery] = useState('')
@@ -108,6 +128,7 @@ export function PlatformPage() {
     admin_employee_id: '',
   })
   const [createLoading, setCreateLoading] = useState(false)
+  const [createReviewOpen, setCreateReviewOpen] = useState(false)
   const [createError, setCreateError] = useState<string | null>(null)
   const [createFieldErrors, setCreateFieldErrors] = useState<
     Record<string, string>
@@ -123,6 +144,15 @@ export function PlatformPage() {
   const [ceilingError, setCeilingError] = useState<string | null>(null)
   const [hasRevisionConflict, setHasRevisionConflict] = useState(false)
 
+  const loadActiveBundles = useCallback(async () => {
+    try {
+      const items = await moduleBundleService.listAllBundles({ is_active: true })
+      setActiveBundles(items)
+    } catch {
+      // Bundles remain optional if catalog view is restricted.
+    }
+  }, [])
+
   const loadData = useCallback(async () => {
     setIsLoading(true)
     setPageError(null)
@@ -133,6 +163,7 @@ export function PlatformPage() {
       ])
       setOrgs(loadedOrgs)
       setModules(loadedModules)
+      void loadActiveBundles()
       setApiState('empty')
     } catch (err) {
       const state = getApiState(err)
@@ -141,7 +172,7 @@ export function PlatformPage() {
     } finally {
       setIsLoading(false)
     }
-  }, [])
+  }, [loadActiveBundles])
 
   useEffect(() => {
     if (!isHeftinAdmin) {
@@ -173,7 +204,7 @@ export function PlatformPage() {
 
   const slugValid = isValidOrgSlug(createForm.slug)
 
-  async function handleCreateOrg(e: React.FormEvent) {
+  function handleCreateOrg(e: React.FormEvent) {
     e.preventDefault()
     const trimmedName = createForm.name.trim()
     const trimmedSlug = createForm.slug.trim()
@@ -191,6 +222,21 @@ export function PlatformPage() {
       return
     }
 
+    if (!isValidIndianMobile(createForm.admin_mobile)) {
+      setCreateFieldErrors({ mobile: MOBILE_FORMAT_ERROR })
+      return
+    }
+
+    setCreateError(null)
+    setCreateFieldErrors({})
+    setCreateReviewOpen(true)
+  }
+
+  async function confirmCreateOrg() {
+    const trimmedName = createForm.name.trim()
+    const trimmedSlug = createForm.slug.trim()
+    const trimmedEmail = createForm.admin_email.trim()
+
     setCreateLoading(true)
     setCreateError(null)
     setCreateFieldErrors({})
@@ -204,12 +250,13 @@ export function PlatformPage() {
           email: trimmedEmail,
           display_name: createForm.admin_name.trim() || `${trimmedName} Admin`,
           password: createForm.admin_password,
-          mobile: createForm.admin_mobile.trim() || null,
+          mobile: normalizeIndianMobile(createForm.admin_mobile),
           employee_id: createForm.admin_employee_id.trim() || null,
         },
       }
       const created = await organizationService.createOrg(payload)
       setOrgs((prev) => [created, ...prev])
+      setCreateReviewOpen(false)
       setIsCreateModalOpen(false)
       setCreateForm({
         name: '',
@@ -223,6 +270,7 @@ export function PlatformPage() {
       })
       setActionSuccess(`Organization ${created.name} created successfully.`)
     } catch (err) {
+      setCreateReviewOpen(false)
       setCreateFieldErrors(getFieldErrors(err))
       setCreateError(getErrorMessage(err, 'Failed to create organization.'))
     } finally {
@@ -268,20 +316,70 @@ export function PlatformPage() {
     })
   }
 
-  function handleApplyCeilingBundle(bundleModules: string[]) {
+  async function handleApplyCeilingBundle(bundle: BundleOut) {
+    if (!drawerOrg || !ceilingData) return
+    setApplyingBundleId(bundle.id)
     setCeilingError(null)
-    const availableCodes = new Set([
-      ...groupedModules.subjects.map((m) => m.code),
-      ...groupedModules.capabilities.map((m) => m.code),
-    ])
-    const next =
-      availableCodes.size > 0
-        ? bundleModules.filter((code) => availableCodes.has(code))
-        : bundleModules
-    setSelectedModules(next)
-    setUntickedActiveCodes(
-      initialActiveModules.filter((activeCode) => !next.includes(activeCode)),
-    )
+    setHasRevisionConflict(false)
+    try {
+      const nextExpectedRevision = ceilingData.revision
+      const updated = await organizationService.applyBundle(drawerOrg.id, {
+        bundle_id: bundle.id,
+        expected_revision: nextExpectedRevision,
+        mode: bundleApplyMode,
+      })
+      const resolvedRevision =
+        typeof updated.revision === 'number' && updated.revision > nextExpectedRevision
+          ? updated.revision
+          : nextExpectedRevision + 1
+      const normalizedUpdated: CeilingOut = {
+        ...updated,
+        revision: resolvedRevision,
+      }
+      setCeilingData(normalizedUpdated)
+      setInitialActiveModules(normalizedUpdated.modules)
+      setSelectedModules(normalizedUpdated.modules)
+      setUntickedActiveCodes([])
+      setOrgs((prev) =>
+        prev.map((o) =>
+          o.id === drawerOrg.id ? { ...o, ceiling_revision: resolvedRevision } : o,
+        ),
+      )
+      setActionSuccess(
+        `Applied bundle "${bundle.name}" (${bundleApplyMode}) to ${drawerOrg.name} (v${resolvedRevision}).`,
+      )
+    } catch (err) {
+      if (isRevisionConflictError(err)) {
+        setHasRevisionConflict(true)
+        setCeilingError(REVISION_CONFLICT_MESSAGE)
+      } else {
+        setCeilingError(getErrorMessage(err, 'Failed to apply module bundle.'))
+      }
+    } finally {
+      setApplyingBundleId(null)
+    }
+  }
+
+  async function handleSaveCeilingAsBundle(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    if (!drawerOrg || saveBundleName.trim().length < 2) return
+    setSavingAsBundle(true)
+    setCeilingError(null)
+    try {
+      const created = await moduleBundleService.bundleFromOrg(drawerOrg.id, {
+        name: saveBundleName.trim(),
+        description: saveBundleDesc.trim() || null,
+      })
+      setSaveAsBundleOpen(false)
+      setSaveBundleName('')
+      setSaveBundleDesc('')
+      void loadActiveBundles()
+      setActionSuccess(`Created bundle "${created.name}" from ${drawerOrg.name}'s ceiling.`)
+    } catch (err) {
+      setCeilingError(getErrorMessage(err, 'Failed to save ceiling as bundle.'))
+    } finally {
+      setSavingAsBundle(false)
+    }
   }
 
   async function handleSaveCeiling() {
@@ -424,15 +522,6 @@ export function PlatformPage() {
           </div>
 
           <div className="flex items-center gap-2">
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={() => void loadData()}
-              disabled={isLoading}
-            >
-              <RefreshCw size={14} className={isLoading ? 'animate-spin' : ''} />
-              Refresh
-            </Button>
             <Button
               variant="primary"
               size="sm"
@@ -774,13 +863,31 @@ export function PlatformPage() {
                   </div>
                   <div>
                     <label className="text-xs font-semibold text-foreground">Mobile</label>
-                    <Input className="mt-1" value={createForm.admin_mobile} onChange={(e) => setCreateForm((p) => ({ ...p, admin_mobile: e.target.value }))} />
+                    <Input
+                      className="mt-1"
+                      type="tel"
+                      placeholder="+91 98100 10001"
+                      value={createForm.admin_mobile}
+                      onChange={(e) => {
+                        const val = e.target.value
+                        setCreateForm((p) => ({ ...p, admin_mobile: val }))
+                        if (createFieldErrors.mobile || createFieldErrors['org_admin.mobile']) {
+                          setCreateFieldErrors((prev) => ({
+                            ...prev,
+                            mobile: '',
+                            'org_admin.mobile': '',
+                          }))
+                        }
+                      }}
+                    />
                     {(createFieldErrors['org_admin.mobile'] ??
-                      createFieldErrors.mobile) && (
+                      createFieldErrors.mobile) ? (
                       <p className="mt-1 text-xs text-danger">
                         {createFieldErrors['org_admin.mobile'] ??
                           createFieldErrors.mobile}
                       </p>
+                    ) : (
+                      <p className="mt-1 text-[11px] text-muted">{MOBILE_FORMAT_HINT}</p>
                     )}
                   </div>
                   <div>
@@ -845,7 +952,10 @@ export function PlatformPage() {
                 <Button
                   type="button"
                   variant="outline"
-                  onClick={() => setIsCreateModalOpen(false)}
+                  onClick={() => {
+                    setCreateReviewOpen(false)
+                    setIsCreateModalOpen(false)
+                  }}
                   disabled={createLoading}
                 >
                   Cancel
@@ -858,6 +968,105 @@ export function PlatformPage() {
           </div>
         </div>
       )}
+
+      <Dialog
+        open={createReviewOpen}
+        onClose={() => {
+          if (!createLoading) setCreateReviewOpen(false)
+        }}
+        title="Review organization details"
+        description="Recheck the academy and initial Org Admin details before creating."
+        className="max-w-2xl"
+      >
+        <div className="space-y-5">
+          <div className="grid gap-4 sm:grid-cols-2">
+            <div className="rounded-lg border border-border bg-surface p-4 space-y-3">
+              <p className="text-xs font-semibold uppercase tracking-wide text-primary">
+                Organization Profile
+              </p>
+              <dl className="space-y-2.5">
+                <div>
+                  <dt className="text-xs font-medium text-muted">Organization name</dt>
+                  <dd className="mt-0.5 text-base font-semibold text-foreground-strong">
+                    {createForm.name.trim()}
+                  </dd>
+                </div>
+                <div>
+                  <dt className="text-xs font-medium text-muted">Slug</dt>
+                  <dd className="mt-0.5 font-mono text-sm font-medium text-foreground">
+                    {createForm.slug.trim()}
+                  </dd>
+                </div>
+                <div>
+                  <dt className="text-xs font-medium text-muted">Type</dt>
+                  <dd className="mt-0.5 inline-flex rounded-full border border-primary/25 bg-primary-soft/30 px-2.5 py-0.5 text-xs font-semibold capitalize text-primary-dark">
+                    {createForm.org_type}
+                  </dd>
+                </div>
+              </dl>
+            </div>
+
+            <div className="rounded-lg border border-border bg-surface p-4 space-y-3">
+              <p className="text-xs font-semibold uppercase tracking-wide text-primary">
+                Primary Org Admin
+              </p>
+              <dl className="space-y-2.5">
+                <div>
+                  <dt className="text-xs font-medium text-muted">Display name</dt>
+                  <dd className="mt-0.5 text-base font-semibold text-foreground-strong">
+                    {createForm.admin_name.trim() || `${createForm.name.trim()} Admin`}
+                  </dd>
+                </div>
+                <div>
+                  <dt className="text-xs font-medium text-muted">Email address</dt>
+                  <dd className="mt-0.5 break-all text-sm font-medium text-foreground">
+                    {createForm.admin_email.trim()}
+                  </dd>
+                </div>
+                <div className="flex flex-wrap gap-6">
+                  <div>
+                    <dt className="text-xs font-medium text-muted">Mobile</dt>
+                    <dd className="mt-0.5 text-sm text-foreground">
+                      {normalizeIndianMobile(createForm.admin_mobile) || 'Not provided'}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt className="text-xs font-medium text-muted">Employee ID</dt>
+                    <dd className="mt-0.5 text-sm text-foreground">
+                      {createForm.admin_employee_id.trim() || 'Not provided'}
+                    </dd>
+                  </div>
+                </div>
+                <div>
+                  <dt className="text-xs font-medium text-muted">Temporary password</dt>
+                  <dd className="mt-0.5 font-mono text-sm text-foreground">
+                    {'•'.repeat(Math.min(12, createForm.admin_password.length || 8))}
+                  </dd>
+                </div>
+              </dl>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap justify-end gap-3 border-t border-border pt-4">
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => setCreateReviewOpen(false)}
+              disabled={createLoading}
+            >
+              Back to edit
+            </Button>
+            <Button
+              type="button"
+              onClick={() => void confirmCreateOrg()}
+              loading={createLoading}
+            >
+              <CheckCircle2 size={16} className="mr-1.5" />
+              Verify &amp; create
+            </Button>
+          </div>
+        </div>
+      </Dialog>
 
       {drawerOrg && (
         <div
@@ -929,27 +1138,56 @@ export function PlatformPage() {
                 </div>
               ) : (
                 <>
-                  <section className="space-y-2">
-                    <h3 className="text-xs font-bold uppercase tracking-wider text-muted">
-                      Quick-Apply Bundles
-                    </h3>
-                    <div className="grid grid-cols-2 gap-2">
-                      {ENTITLEMENT_BUNDLES.map((bundle) => (
-                        <button
-                          key={bundle.id}
-                          type="button"
-                          onClick={() => handleApplyCeilingBundle(bundle.modules)}
-                          className="rounded-md border border-border bg-surface px-2.5 py-2 text-left transition-colors hover:border-primary/60 hover:bg-primary-soft/20"
-                        >
-                          <p className="text-xs font-semibold text-foreground-strong">
-                            {bundle.name}
-                          </p>
-                          <p className="font-mono text-[10px] text-primary">
-                            {bundle.modules.length} modules
-                          </p>
-                        </button>
-                      ))}
+                  <section className="space-y-2.5">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <h3 className="text-xs font-bold uppercase tracking-wider text-muted">
+                        Apply Module Bundle
+                      </h3>
+                      <div className="flex items-center gap-1 rounded-control border border-border bg-surface p-0.5 text-[11px]">
+                        {(['replace', 'merge'] as const).map((mode) => (
+                          <button
+                            key={mode}
+                            type="button"
+                            onClick={() => setBundleApplyMode(mode)}
+                            className={`rounded px-2 py-0.5 font-semibold capitalize ${
+                              bundleApplyMode === mode
+                                ? 'bg-primary text-primary-foreground'
+                                : 'text-muted hover:text-foreground'
+                            }`}
+                          >
+                            {mode}
+                          </button>
+                        ))}
+                      </div>
                     </div>
+                    {activeBundles.length === 0 ? (
+                      <p className="rounded-md border border-border bg-surface px-3 py-2 text-xs text-muted">
+                        No active module bundles found. Create bundles in the Module Bundles tab.
+                      </p>
+                    ) : (
+                      <div className="grid grid-cols-2 gap-2">
+                        {activeBundles.map((bundle) => (
+                          <button
+                            key={bundle.id}
+                            type="button"
+                            disabled={
+                              Boolean(applyingBundleId) || ceilingSaving || hasRevisionConflict
+                            }
+                            onClick={() => void handleApplyCeilingBundle(bundle)}
+                            className="rounded-md border border-border bg-surface px-2.5 py-2 text-left transition-colors hover:border-primary/60 hover:bg-primary-soft/20 disabled:opacity-50"
+                          >
+                            <p className="text-xs font-semibold text-foreground-strong">
+                              {bundle.name}
+                            </p>
+                            <p className="font-mono text-[10px] text-primary">
+                              {applyingBundleId === bundle.id
+                                ? 'Applying...'
+                                : `${bundle.modules.length} modules · ${bundleApplyMode}`}
+                            </p>
+                          </button>
+                        ))}
+                      </div>
+                    )}
                   </section>
 
                   <section className="space-y-2">
@@ -1031,27 +1269,91 @@ export function PlatformPage() {
               )}
             </div>
 
-            <div className="flex items-center justify-end gap-2 border-t border-border px-6 py-4">
-              <Button
-                type="button"
-                variant="outline"
-                onClick={() => setDrawerOrg(null)}
-                disabled={ceilingSaving}
-              >
-                Cancel
-              </Button>
-              <Button
-                type="button"
-                variant="primary"
-                onClick={() => void handleSaveCeiling()}
-                disabled={ceilingSaving || ceilingLoading || hasRevisionConflict}
-              >
-                {ceilingSaving ? <Spinner size="sm" /> : 'Save Ceiling'}
-              </Button>
+            <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border px-6 py-4">
+              {canEditCeilings && drawerOrg && (
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => {
+                    setSaveBundleName(`${drawerOrg.name} Preset`)
+                    setSaveBundleDesc('')
+                    setSaveAsBundleOpen(true)
+                  }}
+                  disabled={ceilingSaving || ceilingLoading}
+                >
+                  <Package size={14} className="mr-1.5" />
+                  Save as Bundle
+                </Button>
+              )}
+              <div className="ml-auto flex items-center gap-2">
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => setDrawerOrg(null)}
+                  disabled={ceilingSaving}
+                >
+                  Cancel
+                </Button>
+                <Button
+                  type="button"
+                  variant="primary"
+                  onClick={() => void handleSaveCeiling()}
+                  disabled={ceilingSaving || ceilingLoading || hasRevisionConflict}
+                >
+                  {ceilingSaving ? <Spinner size="sm" /> : 'Save Ceiling'}
+                </Button>
+              </div>
             </div>
           </aside>
         </div>
       )}
+
+      <Dialog
+        open={saveAsBundleOpen}
+        onClose={() => !savingAsBundle && setSaveAsBundleOpen(false)}
+        title="Save ceiling as module bundle"
+        description={
+          drawerOrg
+            ? `Creates a reusable bundle from ${drawerOrg.name}'s current saved ceiling.`
+            : undefined
+        }
+        className="max-w-md"
+      >
+        <form onSubmit={(e) => void handleSaveCeilingAsBundle(e)} className="space-y-4">
+          <FormField label="Bundle name *" htmlFor="drawer-bundle-name">
+            <Input
+              id="drawer-bundle-name"
+              value={saveBundleName}
+              onChange={(e) => setSaveBundleName(e.target.value)}
+              minLength={2}
+              maxLength={80}
+              required
+            />
+          </FormField>
+          <FormField label="Description" htmlFor="drawer-bundle-desc">
+            <Input
+              id="drawer-bundle-desc"
+              value={saveBundleDesc}
+              onChange={(e) => setSaveBundleDesc(e.target.value)}
+              maxLength={500}
+            />
+          </FormField>
+          <div className="flex justify-end gap-2">
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => setSaveAsBundleOpen(false)}
+              disabled={savingAsBundle}
+            >
+              Cancel
+            </Button>
+            <Button type="submit" loading={savingAsBundle}>
+              Create bundle
+            </Button>
+          </div>
+        </form>
+      </Dialog>
 
       <ConfirmDialog
         open={Boolean(pendingDeactivateOrg)}

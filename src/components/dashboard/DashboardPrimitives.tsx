@@ -13,7 +13,7 @@ export function WorkspaceHeader({
   initials: string
   title: string
   subtitle: string
-  meta?: Array<{ label: string; value: string | number }>
+  meta?: Array<{ label: string; value: string | number; valueClassName?: string }>
   actions?: ReactNode
 }) {
   return (
@@ -33,7 +33,7 @@ export function WorkspaceHeader({
                 {meta.map((item) => (
                   <div key={item.label}>
                     <dt className="text-muted">{item.label}</dt>
-                    <dd className="mt-0.5 font-semibold tabular-nums text-foreground-strong">
+                    <dd className={cn('mt-0.5 font-semibold tabular-nums text-foreground-strong', item.valueClassName)}>
                       {item.value}
                     </dd>
                   </div>
@@ -102,11 +102,13 @@ export function MetricCard({
   value,
   hint,
   to,
+  valueClassName,
 }: {
   label: string
   value: string | number
   hint?: string
   to?: string
+  valueClassName?: string
 }) {
   const body = (
     <div
@@ -116,7 +118,7 @@ export function MetricCard({
       )}
     >
       <p className="text-xs font-medium text-muted">{label}</p>
-      <p className="mt-1.5 text-2xl font-semibold tabular-nums text-foreground-strong">
+      <p className={cn('mt-1.5 text-2xl font-semibold tabular-nums text-foreground-strong', valueClassName)}>
         {value}
       </p>
       {hint && <p className="mt-1 text-xs text-muted">{hint}</p>}

@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback, useMemo } from 'react'
-import { Plus, Search, RefreshCw, UserCheck, UserX, KeyRound, Mail, Pencil, ShieldCheck, History, Trash2 } from 'lucide-react'
+import { Plus, Search, UserCheck, UserX, KeyRound, Mail, Pencil, ShieldCheck, History, Trash2 } from 'lucide-react'
 import { AppLayout } from '@/layouts/AppLayout'
 import { Button } from '@/components/ui/Button'
 import { Input } from '@/components/ui/Input'
@@ -21,6 +21,12 @@ import { academyWorkspaceService } from '@/services/academy-workspace.service'
 import { userService } from '@/services/user.service'
 import { roleService } from '@/services/role.service'
 import { getErrorMessage, getFieldErrors } from '@/lib/axios'
+import {
+  isValidIndianMobile,
+  MOBILE_FORMAT_ERROR,
+  MOBILE_FORMAT_HINT,
+  normalizeIndianMobile,
+} from '@/lib/mobile'
 import { getApiErrorCode, getApiState, type ApiStateKind } from '@/lib/api-state'
 import { AsyncState } from '@/components/ui/AsyncState'
 import { CeilingNotice } from '@/components/ui/CeilingNotice'
@@ -37,11 +43,11 @@ type UsersPageProps = {
 }
 
 export function UsersPage({ orgId, embedded = false }: UsersPageProps) {
-  const content = <UsersPageContent orgId={orgId} />
+  const content = <UsersPageContent orgId={orgId} embedded={embedded} />
   return embedded ? content : <AppLayout>{content}</AppLayout>
 }
 
-function UsersPageContent({ orgId }: Pick<UsersPageProps, 'orgId'>) {
+function UsersPageContent({ orgId, embedded = false }: UsersPageProps) {
   const { subjects, user, access, hasRight } = useAuth()
   const platformMode = Boolean(orgId)
   const canAssignOrgAdmin = access.org_admin || access.heftin_admin
@@ -159,7 +165,7 @@ function UsersPageContent({ orgId }: Pick<UsersPageProps, 'orgId'>) {
         display_name: createForm.display_name.trim(),
         email: createForm.email.trim(),
         password: createForm.password,
-        mobile: createForm.mobile.trim() || null,
+        mobile: normalizeIndianMobile(createForm.mobile),
         employee_id: createForm.employee_id.trim() || null,
         role_id: createForm.role_id || null,
       }
@@ -250,7 +256,7 @@ function UsersPageContent({ orgId }: Pick<UsersPageProps, 'orgId'>) {
       const updated = await userService.updateUser(editUser.id, {
         display_name: editForm.display_name.trim(),
         email: editForm.email.trim(),
-        mobile: editForm.mobile?.trim() || null,
+        mobile: normalizeIndianMobile(editForm.mobile),
         employee_id: editForm.employee_id?.trim() || null,
       }, orgId)
       setUsers((current) => current.map((item) => item.id === updated.id ? {
@@ -406,6 +412,7 @@ function UsersPageContent({ orgId }: Pick<UsersPageProps, 'orgId'>) {
     <>
       <div className="mx-auto max-w-6xl space-y-6">
         {apiState === 'forbidden' ? <AsyncState state="forbidden" /> : <>
+        {!embedded && (
         <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
           <div>
             <h1 className="text-2xl font-semibold text-foreground-strong">
@@ -417,15 +424,6 @@ function UsersPageContent({ orgId }: Pick<UsersPageProps, 'orgId'>) {
           </div>
 
           <div className="flex items-center gap-2">
-            {canCreate && <Button
-              variant="outline"
-              size="sm"
-              onClick={() => void loadData()}
-              disabled={isLoading}
-            >
-              <RefreshCw size={14} className={isLoading ? 'animate-spin' : ''} />
-              Refresh
-            </Button>}
             {canCreate && <Button
               variant="primary"
               size="sm"
@@ -441,6 +439,7 @@ function UsersPageContent({ orgId }: Pick<UsersPageProps, 'orgId'>) {
             </Button>}
           </div>
         </div>
+        )}
 
         {actionSuccess && (
           <div className="relative">
@@ -499,7 +498,8 @@ function UsersPageContent({ orgId }: Pick<UsersPageProps, 'orgId'>) {
             />
           </div>
 
-          <div className="flex items-center gap-1.5 rounded-lg border border-border bg-card p-1">
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="flex items-center gap-1.5 rounded-lg border border-border bg-card p-1">
             {(['all', 'active', 'inactive'] as const).map((tab) => (
               <button
                 key={tab}
@@ -514,6 +514,13 @@ function UsersPageContent({ orgId }: Pick<UsersPageProps, 'orgId'>) {
                 {tab}
               </button>
             ))}
+          </div>
+            {embedded && canCreate && (
+              <Button variant="primary" size="sm" onClick={() => { setCreateError(null); setCreateFieldErrors({}); setIsCreateModalOpen(true) }} className="h-9 shrink-0 whitespace-nowrap px-3.5 text-xs">
+                <Plus size={14} className="mr-1.5 shrink-0" />
+                Add User
+              </Button>
+            )}
           </div>
         </div>}
 
@@ -761,14 +768,21 @@ function UsersPageContent({ orgId }: Pick<UsersPageProps, 'orgId'>) {
                   </label>
                   <Input
                     className="mt-1"
-                    placeholder="+91..."
+                    type="tel"
+                    placeholder="+91 98100 10001"
                     value={createForm.mobile}
-                    onChange={(e) =>
-                      setCreateForm((p) => ({ ...p, mobile: e.target.value }))
-                    }
+                    onChange={(e) => {
+                      const val = e.target.value
+                      setCreateForm((p) => ({ ...p, mobile: val }))
+                      if (createFieldErrors.mobile) {
+                        setCreateFieldErrors((prev) => ({ ...prev, mobile: '' }))
+                      }
+                    }}
                   />
-                  {createFieldErrors.mobile && (
+                  {createFieldErrors.mobile ? (
                     <p className="mt-1 text-xs text-danger">{createFieldErrors.mobile}</p>
+                  ) : (
+                    <p className="mt-1 text-[11px] text-muted">{MOBILE_FORMAT_HINT}</p>
                   )}
                 </div>
                 <div>
@@ -857,11 +871,24 @@ function UsersPageContent({ orgId }: Pick<UsersPageProps, 'orgId'>) {
                 required
               />
             </FormField>
-            <FormField label="Mobile" htmlFor="edit-user-mobile" error={editFieldErrors.mobile}>
+            <FormField
+              label="Mobile"
+              htmlFor="edit-user-mobile"
+              error={editFieldErrors.mobile}
+              hint={MOBILE_FORMAT_HINT}
+            >
               <Input
                 id="edit-user-mobile"
+                type="tel"
+                placeholder="+91 98100 10001"
                 value={editForm.mobile ?? ''}
-                onChange={(event) => setEditForm((current) => ({ ...current, mobile: event.target.value }))}
+                onChange={(event) => {
+                  const val = event.target.value
+                  setEditForm((current) => ({ ...current, mobile: val }))
+                  if (editFieldErrors.mobile) {
+                    setEditFieldErrors((prev) => ({ ...prev, mobile: '' }))
+                  }
+                }}
               />
             </FormField>
             <FormField label="Employee ID" htmlFor="edit-user-employee-id" error={editFieldErrors.employee_id}>

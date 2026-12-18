@@ -1,4 +1,3 @@
-
 import { Eye, Lock, Unlock, Pencil, Shield, Trash2, Users, Power, PowerOff } from 'lucide-react'
 import { Button } from '@/components/ui/Button'
 import {
@@ -29,11 +28,11 @@ type RolesTableProps = {
 
 function getAudienceBadge(audience: Role['audience']) {
   return audience === 'student' ? (
-    <span className="inline-flex rounded-full border border-amber-200 bg-amber-50 px-2.5 py-0.5 text-xs font-semibold text-amber-900">
+    <span className="inline-flex whitespace-nowrap rounded-full border border-amber-200 bg-amber-50 px-2 py-0.5 text-[11px] font-semibold text-amber-900">
       Student
     </span>
   ) : (
-    <span className="inline-flex rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-0.5 text-xs font-semibold text-emerald-800">
+    <span className="inline-flex whitespace-nowrap rounded-full border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-[11px] font-semibold text-emerald-800">
       Staff
     </span>
   )
@@ -80,11 +79,9 @@ export function RolesTable({
       <Table>
         <TableHeader>
           <TableRow className="border-b border-border/70 bg-surface/50 text-xs font-semibold uppercase tracking-wider text-muted">
-            <TableHead className="w-[26%] py-3">Role Name</TableHead>
-            <TableHead className="py-3">Audience</TableHead>
+            <TableHead className="w-[34%] py-3">Role</TableHead>
             <TableHead className="py-3">Scope</TableHead>
-            <TableHead className="py-3">Modules</TableHead>
-            <TableHead className="py-3">Users</TableHead>
+            <TableHead className="py-3">Coverage</TableHead>
             <TableHead className="py-3">Status</TableHead>
             <TableHead className="py-3 text-right">Actions</TableHead>
           </TableRow>
@@ -116,15 +113,16 @@ export function RolesTable({
                 className="border-b border-border/50 transition-colors hover:bg-surface/40"
               >
                 <TableCell className="py-3.5">
-                  <div>
-                    <div className="flex flex-wrap items-center gap-1.5 font-semibold text-sm text-foreground-strong">
+                  <div className="space-y-1">
+                    <div className="flex flex-wrap items-center gap-1.5 text-sm font-semibold text-foreground-strong">
                       <span>{role.display_name}</span>
+                      {getAudienceBadge(role.audience)}
 
                       {isSuperAdmin ? (
                         <>
                           {isLockedForOthers && (
                             <span
-                              className="inline-flex items-center gap-1 rounded-full border border-amber-200 bg-amber-50 px-2 py-0.5 text-[10px] font-semibold text-amber-800"
+                              className="inline-flex items-center gap-1 whitespace-nowrap rounded-full border border-amber-200 bg-amber-50 px-2 py-0.5 text-[10px] font-semibold text-amber-800"
                               title="Locked for non-Super Admin roles"
                             >
                               <Lock size={10} />
@@ -133,11 +131,11 @@ export function RolesTable({
                           )}
                           {lockedFeatureCount > 0 && (
                             <span
-                              className="inline-flex items-center gap-1 rounded-full border border-border bg-surface px-2 py-0.5 text-[10px] font-medium text-muted"
+                              className="inline-flex items-center gap-1 whitespace-nowrap rounded-full border border-border bg-surface px-2 py-0.5 text-[10px] font-medium text-muted"
                               title={`${lockedFeatureCount} feature${lockedFeatureCount > 1 ? 's' : ''} locked for other roles`}
                             >
                               <Lock size={9} />
-                              {lockedFeatureCount} feature{lockedFeatureCount > 1 ? 's' : ''} locked
+                              {lockedFeatureCount} locked
                             </span>
                           )}
                         </>
@@ -152,7 +150,7 @@ export function RolesTable({
                           )}
                           {!isLockedForViewer && lockedFeatureCount > 0 && (
                             <span
-                              className="inline-flex items-center gap-1 rounded-full border border-amber-200 bg-amber-50 px-2 py-0.5 text-[10px] font-medium text-amber-800"
+                              className="inline-flex items-center gap-1 whitespace-nowrap rounded-full border border-amber-200 bg-amber-50 px-2 py-0.5 text-[10px] font-medium text-amber-800"
                               title={`${lockedFeatureCount} feature${lockedFeatureCount > 1 ? 's' : ''} locked by Super Admin`}
                             >
                               <Lock size={9} />
@@ -163,32 +161,23 @@ export function RolesTable({
                       )}
                     </div>
 
-                    <p className="mt-0.5 text-xs text-muted">
-                      {role.name}
+                    <p className="line-clamp-1 text-xs text-muted">
+                      <span className="font-mono text-[11px]">{role.name}</span>
+                      {role.description ? ` \u00b7 ${role.description}` : ''}
                     </p>
-
-                    {role.description && (
-                      <p className="mt-1 line-clamp-1 text-xs text-muted">
-                        {role.description}
-                      </p>
-                    )}
                   </div>
                 </TableCell>
 
                 <TableCell className="py-3.5">
-                  {getAudienceBadge(role.audience)}
-                </TableCell>
-
-                <TableCell className="py-3.5">
                   {scopes.length === 0 ? (
-                    <span className="inline-flex rounded-full border border-border bg-surface px-2.5 py-0.5 text-xs font-medium text-foreground">
+                    <span className="inline-flex whitespace-nowrap rounded-full border border-border bg-surface px-2.5 py-0.5 text-xs font-medium text-foreground">
                       Org-wide
                     </span>
                   ) : (
                     <div className="flex flex-wrap gap-1">
                       {deptScopes.length > 0 && (
                         <span
-                          className="inline-flex rounded-full border border-primary/25 bg-primary-soft/50 px-2 py-0.5 text-[11px] font-semibold text-primary"
+                          className="inline-flex whitespace-nowrap rounded-full border border-primary/25 bg-primary-soft/50 px-2 py-0.5 text-[11px] font-semibold text-primary"
                           title={deptScopes.map((s) => s.name || s.id).join(', ')}
                         >
                           {deptScopes.length} dept{deptScopes.length > 1 ? 's' : ''}
@@ -196,7 +185,7 @@ export function RolesTable({
                       )}
                       {batchScopes.length > 0 && (
                         <span
-                          className="inline-flex rounded-full border border-border bg-surface px-2 py-0.5 text-[11px] font-semibold text-foreground"
+                          className="inline-flex whitespace-nowrap rounded-full border border-border bg-surface px-2 py-0.5 text-[11px] font-semibold text-foreground"
                           title={batchScopes.map((s) => s.name || s.id).join(', ')}
                         >
                           {batchScopes.length} batch{batchScopes.length > 1 ? 'es' : ''}
@@ -207,12 +196,11 @@ export function RolesTable({
                 </TableCell>
 
                 <TableCell className="py-3.5">
-                  <div className="flex flex-col gap-1.5 sm:w-32">
-                    <div className="flex items-center justify-between text-xs">
+                  <div className="flex flex-col gap-1.5 sm:w-36">
+                    <div className="flex items-center justify-between text-xs whitespace-nowrap">
                       <span className="font-medium text-foreground">
-                        {assignedModules} assigned
+                        {assignedModules} modules
                       </span>
-
                       <span className="font-mono text-[11px] text-muted">
                         {percentage}%
                       </span>
@@ -224,47 +212,42 @@ export function RolesTable({
                         style={{ width: `${percentage}%` }}
                       />
                     </div>
-                  </div>
-                </TableCell>
 
-                <TableCell className="py-3.5">
-                  <div className="flex items-center gap-1.5 text-xs text-muted">
-                    <Users size={13} className="shrink-0" />
-                    <span className="font-medium text-foreground">
-                      {role.user_count}
-                    </span>
-                    <span>users</span>
+                    <div className="flex items-center gap-1 text-[11px] text-muted whitespace-nowrap">
+                      <Users size={11} className="shrink-0" />
+                      <span>{role.user_count} users</span>
+                    </div>
                   </div>
                 </TableCell>
 
                 <TableCell className="py-3.5">
                   {role.is_active ? (
-                    <span className="inline-flex rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-0.5 text-xs font-semibold text-emerald-800">
+                    <span className="inline-flex whitespace-nowrap rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-0.5 text-xs font-semibold text-emerald-800">
                       Active
                     </span>
                   ) : (
-                    <span className="inline-flex rounded-full border border-zinc-200 bg-zinc-100 px-2.5 py-0.5 text-xs font-semibold text-zinc-700">
+                    <span className="inline-flex whitespace-nowrap rounded-full border border-zinc-200 bg-zinc-100 px-2.5 py-0.5 text-xs font-semibold text-zinc-700">
                       Inactive
                     </span>
                   )}
                 </TableCell>
 
                 <TableCell className="py-3.5 text-right">
-                  <div className="flex flex-wrap items-center justify-end gap-1">
+                  <div className="inline-flex items-center justify-end gap-1 whitespace-nowrap">
                     {canViewDetails && (
                       <Button
                         variant="ghost"
                         size="sm"
                         onClick={() => onViewDetails(role)}
-                        className="h-8 px-2.5 text-xs font-medium"
+                        className="h-8 px-2.5 text-xs font-medium whitespace-nowrap"
                       >
-                        <Eye size={12} className="mr-1 shrink-0" />
+                        <Eye size={13} className="mr-1 shrink-0" />
                         Details
                       </Button>
                     )}
                     {isLockedForViewer ? (
                       <span
-                        className="inline-flex items-center gap-1 rounded-control bg-surface px-2.5 py-1 text-xs font-medium text-muted"
+                        className="inline-flex items-center gap-1 whitespace-nowrap rounded-control bg-surface px-2.5 py-1 text-xs font-medium text-muted"
                         title="Locked by Super Admin"
                       >
                         <Lock size={11} />
@@ -274,10 +257,10 @@ export function RolesTable({
                       <>
                         {canEdit && (
                           <Button
-                            variant="ghost"
+                            variant="outline"
                             size="sm"
                             onClick={() => onEdit(role)}
-                            className="h-8 px-2.5 text-xs font-medium text-foreground hover:bg-surface hover:text-primary"
+                            className="h-8 px-2.5 text-xs font-medium whitespace-nowrap"
                           >
                             <Pencil size={12} className="mr-1 shrink-0" />
                             Edit
@@ -295,23 +278,14 @@ export function RolesTable({
                                 ? 'Unlock this role so other admins can edit it'
                                 : 'Lock this role for non-Super Admin roles'
                             }
-                            className={`h-8 px-2.5 text-xs font-medium ${
+                            aria-label={isLockedForOthers ? `Unlock ${role.display_name}` : `Lock ${role.display_name}`}
+                            className={`h-8 w-8 p-0 ${
                               isLockedForOthers
                                 ? 'text-amber-700 hover:bg-amber-50 hover:text-amber-800'
                                 : 'text-muted hover:bg-surface hover:text-foreground'
                             }`}
                           >
-                            {isLockedForOthers ? (
-                              <>
-                                <Unlock size={12} className="mr-1 shrink-0" />
-                                Unlock
-                              </>
-                            ) : (
-                              <>
-                                <Lock size={12} className="mr-1 shrink-0" />
-                                Lock
-                              </>
-                            )}
+                            {isLockedForOthers ? <Unlock size={13} /> : <Lock size={13} />}
                           </Button>
                         )}
 
@@ -320,23 +294,15 @@ export function RolesTable({
                             variant="ghost"
                             size="sm"
                             onClick={() => onToggleStatus(role)}
-                            className={`h-8 px-2.5 text-xs font-medium ${
+                            title={role.is_active ? 'Deactivate role' : 'Activate role'}
+                            aria-label={role.is_active ? `Deactivate ${role.display_name}` : `Activate ${role.display_name}`}
+                            className={`h-8 w-8 p-0 ${
                               role.is_active
                                 ? 'text-danger hover:bg-danger/10 hover:text-danger'
                                 : 'text-emerald-700 hover:bg-emerald-50 hover:text-emerald-800'
                             }`}
                           >
-                            {role.is_active ? (
-                              <>
-                                <PowerOff size={12} className="mr-1 shrink-0" />
-                                Deactivate
-                              </>
-                            ) : (
-                              <>
-                                <Power size={12} className="mr-1 shrink-0" />
-                                Activate
-                              </>
-                            )}
+                            {role.is_active ? <PowerOff size={13} /> : <Power size={13} />}
                           </Button>
                         )}
 
@@ -347,7 +313,7 @@ export function RolesTable({
                             onClick={() => onDelete(role)}
                             title="Delete role"
                             aria-label={`Delete ${role.display_name}`}
-                            className="h-8 px-2 text-danger hover:bg-danger/10 hover:text-danger"
+                            className="h-8 w-8 p-0 text-danger hover:bg-danger/10 hover:text-danger"
                           >
                             <Trash2 size={13} />
                           </Button>

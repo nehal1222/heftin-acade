@@ -2,25 +2,23 @@ import { useEffect, useMemo, useState } from 'react'
 import { Download } from 'lucide-react'
 import { AppLayout } from '@/layouts/AppLayout'
 import { Button } from '@/components/ui/Button'
-import { Card } from '@/components/ui/Card'
-import { MetricCard, SectionHeader, WorkspaceHeader } from '@/components/dashboard/DashboardPrimitives'
+import { MetricCard, WorkspaceHeader } from '@/components/dashboard/DashboardPrimitives'
 import { useAuth } from '@/contexts/useAuth'
-import { computeSubjectAccuracy } from '@/lib/dashboard-view'
-import { academyWorkspaceService } from '@/services/academy-workspace.service'
+import { academyWorkspaceService, type ModuleRequestItem } from '@/services/academy-workspace.service'
 import { dashboardService } from '@/services/dashboard.service'
+import { moduleRequestService } from '@/services/module-request.service'
 import { organizationService } from '@/services/organization.service'
 import { userService } from '@/services/user.service'
 
 export function AnalyticsPage() {
-  const { access } = useAuth()
+  const { user, access } = useAuth()
   const [orgCount, setOrgCount] = useState(0)
   const [userCount, setUserCount] = useState(0)
+  const [requests, setRequests] = useState<ModuleRequestItem[]>([])
 
   const exams = useMemo(() => dashboardService.getPrelimsExams(), [])
   const attempts = useMemo(() => dashboardService.getStudentAttemptHistory(), [])
   const questions = useMemo(() => academyWorkspaceService.listQuestions(), [])
-  const requests = useMemo(() => academyWorkspaceService.listModuleRequests(), [])
-  const subjectStats = useMemo(() => computeSubjectAccuracy(attempts), [attempts])
 
   useEffect(() => {
     if (access.heftin_admin) {
@@ -28,8 +26,15 @@ export function AnalyticsPage() {
     }
     if (access.heftin_admin || access.org_admin) {
       void userService.listUsers().then((items) => setUserCount(items.length)).catch(() => {})
+      void moduleRequestService
+        .list({
+          isPlatformAdmin: access.heftin_admin,
+          orgId: user?.organization?.id,
+        })
+        .then(setRequests)
+        .catch(() => {})
     }
-  }, [access.heftin_admin, access.org_admin])
+  }, [access.heftin_admin, access.org_admin, user?.organization?.id])
 
   function exportCsv() {
     const rows = [
@@ -39,7 +44,7 @@ export function AnalyticsPage() {
       ['Exams', String(exams.length)],
       ['Questions', String(questions.length)],
       ['Recorded Prelims Attempts', String(attempts.length)],
-      ['Pending Module Requests', String(requests.filter((r) => r.status === 'pending').length)],
+      ['Open Module Requests', String(requests.filter((r) => r.status === 'open').length)],
     ]
     const csv = rows.map((r) => r.join(',')).join('\n')
     const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' })
@@ -73,34 +78,6 @@ export function AnalyticsPage() {
           <MetricCard label="Question bank" value={questions.length} hint="Prelims & Mains items" />
           <MetricCard label="Prelims attempts" value={attempts.length} hint="Recorded submissions" />
         </section>
-
-        <Card className="space-y-4">
-          <SectionHeader
-            title="Subject accuracy distribution"
-            description="Aggregated from submitted Prelims exam attempts."
-          />
-          {subjectStats.length === 0 ? (
-            <p className="py-6 text-center text-sm text-muted">
-              No exam attempts recorded in this browser yet. Complete a Prelims exam as a student to populate live subject metrics.
-            </p>
-          ) : (
-            <div className="space-y-3">
-              {subjectStats.map((stat) => (
-                <div key={stat.subject}>
-                  <div className="flex justify-between text-xs">
-                    <span className="font-medium text-foreground-strong">{stat.subject}</span>
-                    <span className="tabular-nums text-muted">
-                      {stat.correct}/{stat.attempted} ({stat.accuracyPercent}%)
-                    </span>
-                  </div>
-                  <div className="mt-1.5 h-2 overflow-hidden rounded-full bg-border">
-                    <div className="h-full rounded-full bg-primary" style={{ width: `${stat.accuracyPercent}%` }} />
-                  </div>
-                </div>
-              ))}
-            </div>
-          )}
-        </Card>
       </div>
     </AppLayout>
   )

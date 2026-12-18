@@ -37,6 +37,33 @@ export function setTokens(accessToken: string, refreshToken?: string, rememberMe
   if (refreshToken) storage.setItem(STORAGE_KEYS.REFRESH_TOKEN, refreshToken)
 }
 
+export function getStoredSession<T>(): T | null {
+  try {
+    const raw = getStoredValue(STORAGE_KEYS.USER)
+    if (!raw) return null
+    return JSON.parse(raw) as T
+  } catch {
+    return null
+  }
+}
+
+export function setStoredSession(session: unknown, rememberMe?: boolean) {
+  const persistSession = rememberMe ?? isPersistentSession()
+  for (const storage of [localStorage, sessionStorage]) {
+    try {
+      storage.removeItem(STORAGE_KEYS.USER)
+    } catch {
+      // Ignore storage removal errors
+    }
+  }
+  const storage = persistSession ? localStorage : sessionStorage
+  try {
+    storage.setItem(STORAGE_KEYS.USER, JSON.stringify(session))
+  } catch {
+    // Ignore storage quota errors
+  }
+}
+
 export function setStoredTokens(tokens: AuthTokenResponse, rememberMe?: boolean) {
   setTokens(tokens.access_token, tokens.refresh_token, rememberMe)
 }
@@ -45,6 +72,7 @@ export function clearAuthStorage() {
   for (const storage of [localStorage, sessionStorage]) {
     storage.removeItem(STORAGE_KEYS.ACCESS_TOKEN)
     storage.removeItem(STORAGE_KEYS.REFRESH_TOKEN)
+    storage.removeItem(STORAGE_KEYS.USER)
   }
 }
 

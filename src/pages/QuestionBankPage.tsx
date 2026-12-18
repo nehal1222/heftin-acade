@@ -8,7 +8,6 @@ import {
   FileDown,
   KeyRound,
   Plus,
-  RefreshCw,
   RotateCcw,
   Search,
   Trash2,
@@ -88,7 +87,6 @@ export function QuestionBankPage() {
   const [totalCount, setTotalCount] = useState(0)
   const [loadState, setLoadState] = useState<ApiStateKind | 'ready'>('loading')
   const [loadError, setLoadError] = useState<string | null>(null)
-  const [refreshing, setRefreshing] = useState(false)
   const [orgs, setOrgs] = useState<OrganizationOut[]>([])
 
   const [orgFilter, setOrgFilter] = useState<string>(() => (isSuperAdmin ? 'all' : tenantOrgId))
@@ -155,37 +153,6 @@ export function QuestionBankPage() {
       }
     }
   }, [isSuperAdmin, tenantOrgId])
-
-  const handleRefresh = useCallback(async () => {
-    if (loadState !== 'ready') {
-      await loadQuestions()
-      return
-    }
-    setRefreshing(true)
-    setActionError(null)
-    setNotice(null)
-    try {
-      const [page, orgList] = await Promise.all([
-        questionService.listQuestionsPage(
-          isSuperAdmin ? undefined : { organization_id: tenantOrgId },
-        ),
-        isSuperAdmin ? organizationService.listOrgs().catch(() => null) : Promise.resolve(null),
-        new Promise((resolve) => setTimeout(resolve, 250)),
-      ])
-      setQuestions(page.items)
-      setTotalCount(page.total)
-      if (orgList) {
-        setOrgs(orgList)
-      }
-      setNotice(
-        `Question bank refreshed (${page.items.length} question${page.items.length === 1 ? '' : 's'}).`,
-      )
-    } catch (err) {
-      setActionError(getErrorMessage(err, 'Failed to refresh question bank.'))
-    } finally {
-      setRefreshing(false)
-    }
-  }, [isSuperAdmin, loadQuestions, loadState, tenantOrgId])
 
   useEffect(() => {
     void loadQuestions()
@@ -683,19 +650,6 @@ export function QuestionBankPage() {
           ]}
           actions={
             <>
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                onClick={() => void handleRefresh()}
-                disabled={refreshing || loadState === 'loading'}
-              >
-                <RefreshCw
-                  size={13}
-                  className={`mr-1.5 ${refreshing || loadState === 'loading' ? 'animate-spin' : ''}`}
-                />
-                {refreshing ? 'Refreshing...' : 'Refresh'}
-              </Button>
               <Button
                 type="button"
                 variant="outline"

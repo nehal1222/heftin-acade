@@ -15,7 +15,9 @@ import {
   clearAuthStorage,
   getAccessToken,
   getRefreshToken,
+  getStoredSession,
   isPersistentSession,
+  setStoredSession,
   setTokens,
 } from '@/lib/storage'
 import { authService } from '@/services/auth.service'
@@ -54,15 +56,22 @@ function collectRightCodes(session: AuthSessionData | null): Set<RightCode> {
   return codes
 }
 
+function getInitialSession(): AuthSessionData | null {
+  if (!getAccessToken()) return null
+  const cached = getStoredSession<AuthSessionData>()
+  return cached?.user ? normalizeAuthSessionData(cached) : null
+}
+
 export function AuthProvider({ children }: AuthProviderProps) {
-  const [session, setSession] = useState<AuthSessionData | null>(null)
-  const [isLoading, setIsLoading] = useState(true)
+  const [session, setSession] = useState<AuthSessionData | null>(() => getInitialSession())
+  const [isLoading, setIsLoading] = useState(() => Boolean(getAccessToken()) && !getInitialSession())
   const [sessionError, setSessionError] = useState<string | null>(null)
   const [sessionWarning, setSessionWarning] = useState<string | null>(null)
   const [passwordChangeRequired, setPasswordChangeRequired] = useState(false)
   const [lockRevision, setLockRevision] = useState(0)
   const lastSync = useRef(0)
   const hasSession = Boolean(session)
+  const hasInitialSessionRef = useRef(hasSession)
 
   useEffect(() => {
     const bump = () => setLockRevision((n) => n + 1)
@@ -77,6 +86,7 @@ export function AuthProvider({ children }: AuthProviderProps) {
   const applySession = useCallback((rawSession: AuthSessionData) => {
     const normalized = normalizeAuthSessionData(rawSession)
     setSession(normalized)
+    setStoredSession(normalized)
     return normalized.user
   }, [])
 
@@ -162,8 +172,12 @@ export function AuthProvider({ children }: AuthProviderProps) {
       return
     }
 
-    void retrySession()
-  }, [retrySession])
+    if (hasInitialSessionRef.current) {
+      void reloadMe()
+    } else {
+      void retrySession()
+    }
+  }, [reloadMe, retrySession])
 
   const login = useCallback(
     async (credentials: LoginCredentials, rememberMe = true): Promise<AuthUser> => {
@@ -190,6 +204,7 @@ export function AuthProvider({ children }: AuthProviderProps) {
         }
 
         setSession(nextSession)
+        setStoredSession(nextSession, rememberMe)
         return nextSession.user
       } catch (error) {
         clearAuthStorage()

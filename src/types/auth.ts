@@ -65,6 +65,7 @@ export interface LearnerProfile {
   city: string
   bio?: string
   email_verified?: boolean
+  email_verified_at?: string | null
   profile_completed?: boolean
 }
 
@@ -74,6 +75,7 @@ export interface AuthUser {
   display_name?: string
   full_name: string
   email: string
+  email_verified_at?: string | null
   mobile: string | null
   status: string
   must_change_password: boolean
@@ -186,4 +188,3 @@ export interface IndividualProfileUpdateRequest {
   city?: string
   bio?: string
 }
-

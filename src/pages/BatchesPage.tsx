@@ -1,6 +1,6 @@
 
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { CalendarCheck2, Plus, Search, RefreshCw, Pencil, Trash2, Users } from 'lucide-react'
+import { CalendarCheck2, Plus, Search, Pencil, Trash2, Users } from 'lucide-react'
 
 import { AppLayout } from '@/layouts/AppLayout'
 import { Button } from '@/components/ui/Button'
@@ -13,6 +13,7 @@ import { useAuth } from '@/contexts/useAuth'
 import { RIGHTS } from '@/lib/rights'
 
 import { academyWorkspaceService } from '@/services/academy-workspace.service'
+import { getAttendanceRateTone } from '@/services/attendance.service'
 import { batchService } from '@/services/batch.service'
 import type { Batch } from '@/services/batch.service'
 import { departmentService } from '@/services/department.service'
@@ -313,20 +314,6 @@ export function BatchesPage() {
           </div>
 
           <div className="flex items-center gap-2">
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={() => void loadData()}
-              disabled={isLoading}
-              title="Refresh batches"
-              className="h-9 w-9 p-0"
-            >
-              <RefreshCw
-                size={14}
-                className={isLoading ? 'animate-spin' : ''}
-              />
-            </Button>
-
             {canCreate && (
               <Button
                 variant="primary"
@@ -590,7 +577,7 @@ export function BatchesPage() {
                             onClick={() => void handleOpenRoster(batch)}
                           >
                             <Users size={13} className="mr-1.5" />
-                            Roster
+                            Track Your Attendance
                           </Button>
 
                           {canMarkAttendance && (
@@ -724,7 +711,7 @@ export function BatchesPage() {
       <Dialog
         open={Boolean(rosterBatch)}
         onClose={() => setRosterBatch(null)}
-        title={rosterBatch ? `Cohort Roster — ${rosterBatch.name}` : 'Cohort Roster'}
+        title={rosterBatch ? `Track Your Attendance — ${rosterBatch.name}` : 'Track Your Attendance'}
         className="max-w-xl"
       >
         {rosterLoading ? (
@@ -746,6 +733,7 @@ export function BatchesPage() {
                   studentId: student.id,
                   studentEmail: student.email,
                 })
+                const tone = getAttendanceRateTone(summary.attendanceRate, summary.totalSessions)
                 return (
                   <div key={student.id} className="flex items-center justify-between gap-3 px-3.5 py-2.5">
                     <div>
@@ -755,10 +743,12 @@ export function BatchesPage() {
                       <p className="text-xs text-muted">{student.email}</p>
                     </div>
                     <div className="text-right">
-                      <p className="text-xs font-semibold text-foreground-strong">
+                      <span
+                        className={`inline-flex rounded-full border px-2 py-0.5 text-xs font-semibold tabular-nums ${tone.badgeClass}`}
+                      >
                         {summary.totalSessions > 0 ? `${summary.attendanceRate}%` : '—'}
-                      </p>
-                      <p className="text-[11px] text-muted">
+                      </span>
+                      <p className="mt-0.5 text-[11px] text-muted">
                         {summary.present}P · {summary.late}L · {summary.absent}A
                       </p>
                     </div>

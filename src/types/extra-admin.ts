@@ -1,9 +1,8 @@
 export type ExtraAdminType =
-  | 'exam_admin'
-  | 'evaluation_admin'
-  | 'user_admin'
-
-// Organization ceiling
+  | 'hod'
+  | 'teacher'
+  | 'invigilator'
+  | 'exam_coordinator'
 
 export type CeilingRight = {
   code: string
@@ -29,20 +28,16 @@ export type CeilingModule = {
   levels: CeilingLevel[]
 }
 
-// OrganizationAdmin tenant ceiling response
 export type OrganizationCeiling = {
   total: number
   items: CeilingModule[]
 }
 
-// Platform-admin organization ceiling response
 export type PlatformOrganizationCeiling = {
   revision: number
   subjects: CeilingModule[]
   capabilities: CeilingModule[]
 }
-
-// Organization list
 
 export type OrganizationListItem = {
   id: string
@@ -59,12 +54,11 @@ export type OrganizationListItem = {
   created_at: string
   updated_at: string
 }
+
 export type OrganizationListResponse = {
   total: number
   items: OrganizationListItem[]
 }
-
-// Role creation request
 
 export type RoleModuleIn =
   | {
@@ -92,8 +86,6 @@ export type CreateExtraAdminRoleRequest = {
   scopes: RoleScopeIn[]
 }
 
-// Role creation response
-
 export type CreateExtraAdminRoleResponse = {
   id: string
   name?: string
@@ -110,8 +102,6 @@ export type CreateExtraAdminRoleResponse = {
   updated_at?: string
 }
 
-// User creation request
-
 export type CreateExtraAdminUserRequest = {
   display_name: string
   email: string
@@ -120,8 +110,6 @@ export type CreateExtraAdminUserRequest = {
   password: string
   role_id: string
 }
-
-// User creation response
 
 export type CreateExtraAdminUserResponse = {
   id: string

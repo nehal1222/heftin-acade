@@ -1,13 +1,14 @@
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react'
 import { Link, useLocation, useParams } from 'react-router-dom'
 import axios from 'axios'
-import { ArrowLeft, MessageSquarePlus, RefreshCw, ShieldAlert } from 'lucide-react'
+import { ArrowLeft, CheckCircle2, MessageSquarePlus, ShieldAlert } from 'lucide-react'
 import { AppLayout } from '@/layouts/AppLayout'
 import { Alert } from '@/components/ui/Alert'
 import { AsyncState } from '@/components/ui/AsyncState'
 import { Button } from '@/components/ui/Button'
 import { Card } from '@/components/ui/Card'
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog'
+import { Dialog } from '@/components/ui/Dialog'
 import { FormField } from '@/components/ui/FormField'
 import { Input } from '@/components/ui/Input'
 import { Select } from '@/components/ui/Select'
@@ -202,8 +203,10 @@ export function LeadDetailPage() {
   const [submittingActivity, setSubmittingActivity] = useState(false)
   const [activities, setActivities] = useState<LeadActivityOut[]>([])
   const [activitiesError, setActivitiesError] = useState<string | null>(null)
-  const [refreshingActivities, setRefreshingActivities] = useState(false)
   const [assignees, setAssignees] = useState<LeadAssignee[]>([])
+
+  const [reviewLeadSaveOpen, setReviewLeadSaveOpen] = useState(false)
+  const [reviewActivityOpen, setReviewActivityOpen] = useState(false)
 
   const [confirmErase, setConfirmErase] = useState(false)
   const [erasing, setErasing] = useState(false)
@@ -219,15 +222,12 @@ export function LeadDetailPage() {
 
   const refreshActivities = useCallback(async () => {
     if (!leadId) return
-    setRefreshingActivities(true)
     setActivitiesError(null)
     try {
       const items = await contactService.listActivities(leadId)
       setActivities(items)
     } catch (err) {
       setActivitiesError(getErrorMessage(err, 'Failed to load activities.'))
-    } finally {
-      setRefreshingActivities(false)
     }
   }, [leadId])
 
@@ -302,8 +302,17 @@ export function LeadDetailPage() {
     }
   }
 
-  async function handleSave(event: FormEvent<HTMLFormElement>) {
+  function handleSave(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
+    if (!leadId || !lead || !canEdit) return
+    setError(null)
+    setNotice(null)
+    setFieldErrors({})
+    setVersionConflict(false)
+    setReviewLeadSaveOpen(true)
+  }
+
+  async function confirmLeadSave() {
     if (!leadId || !lead || !canEdit) return
 
     setSaving(true)
@@ -328,6 +337,7 @@ export function LeadDetailPage() {
         syncFormFromLead(updated)
       }
       void refreshActivities()
+      setReviewLeadSaveOpen(false)
       setNotice('Lead updated successfully.')
     } catch (err) {
       if (axios.isAxiosError(err) && err.response?.status === 409) {
@@ -335,17 +345,34 @@ export function LeadDetailPage() {
       }
       setFieldErrors(getFieldErrors(err))
       setError(getErrorMessage(err, 'Failed to update lead.'))
+      setReviewLeadSaveOpen(false)
     } finally {
       setSaving(false)
     }
   }
 
-  async function handleCreateActivity(event: FormEvent<HTMLFormElement>) {
+  function handleCreateActivity(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     if (!leadId || !lead || !canEdit) return
 
     if (!activityText.trim()) {
       setActivityErrors({ text: 'Please enter a note or follow-up summary.' })
+      return
+    }
+
+    setError(null)
+    setNotice(null)
+    setActivityErrors({})
+    setVersionConflict(false)
+    setReviewActivityOpen(true)
+  }
+
+  async function confirmCreateActivity() {
+    if (!leadId || !lead || !canEdit) return
+
+    if (!activityText.trim()) {
+      setActivityErrors({ text: 'Please enter a note or follow-up summary.' })
+      setReviewActivityOpen(false)
       return
     }
 
@@ -383,6 +410,7 @@ export function LeadDetailPage() {
       if (isoFollowUp) {
         setFollowUpAt(toDatetimeLocalValue(isoFollowUp))
       }
+      setReviewActivityOpen(false)
       setNotice('Activity recorded and lead version updated.')
     } catch (err) {
       if (axios.isAxiosError(err) && err.response?.status === 409) {
@@ -392,6 +420,7 @@ export function LeadDetailPage() {
       setActivityErrors(parsedFields)
       const firstFieldError = Object.values(parsedFields)[0]
       setError(firstFieldError || getErrorMessage(err, 'Failed to append activity.'))
+      setReviewActivityOpen(false)
     } finally {
       setSubmittingActivity(false)
     }
@@ -434,12 +463,6 @@ export function LeadDetailPage() {
               ? 'Back to deleted identities'
               : 'Back to leads'}
           </Link>
-          {state === 'ready' && lead && (
-            <Button type="button" variant="outline" size="sm" onClick={() => void load()}>
-              <RefreshCw size={13} className="mr-1.5" />
-              Refresh (v{lead.version})
-            </Button>
-          )}
         </div>
 
         {state === 'loading' && <AsyncState state="loading" />}
@@ -778,19 +801,6 @@ export function LeadDetailPage() {
                     <p className="text-xs font-semibold text-foreground-strong">
                       Activity timeline ({activities.length})
                     </p>
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="sm"
-                      disabled={refreshingActivities}
-                      onClick={() => void refreshActivities()}
-                    >
-                      <RefreshCw
-                        size={12}
-                        className={`mr-1 ${refreshingActivities ? 'animate-spin' : ''}`}
-                      />
-                      Refresh
-                    </Button>
                   </div>
                   {activitiesError && <Alert variant="error">{activitiesError}</Alert>}
                   {activities.length === 0 && !activitiesError ? (
@@ -886,6 +896,144 @@ export function LeadDetailPage() {
         confirmText="Erase data"
         confirmVariant="danger"
       />
+
+      <Dialog
+        open={reviewLeadSaveOpen}
+        onClose={() => {
+          if (!saving) setReviewLeadSaveOpen(false)
+        }}
+        title="Review lead details before saving"
+        description="Verify the details you entered below, then confirm to save changes."
+        className="max-w-lg"
+      >
+        <div className="space-y-4">
+          <div className="rounded-md border border-border bg-surface p-3.5 text-sm">
+            <dl className="grid gap-3 sm:grid-cols-2">
+              <div>
+                <dt className="text-xs text-muted">Status</dt>
+                <dd className="mt-0.5 font-medium capitalize text-foreground-strong">
+                  {status}
+                  {lead && lead.status !== status && (
+                    <span className="ml-1.5 text-xs font-normal text-muted">
+                      (was {lead.status})
+                    </span>
+                  )}
+                </dd>
+              </div>
+              <div>
+                <dt className="text-xs text-muted">Outcome</dt>
+                <dd className="mt-0.5 font-medium capitalize text-foreground-strong">
+                  {status === 'closed' && outcome === 'approved' ? 'none' : outcome}
+                </dd>
+              </div>
+              <div>
+                <dt className="text-xs text-muted">Assigned to</dt>
+                <dd className="mt-0.5 font-medium text-foreground-strong">
+                  {(() => {
+                    const trimmed = assignedToId.trim()
+                    if (!trimmed) return 'Unassigned'
+                    const match = assigneeOptions.find((person) => person.id === trimmed)
+                    return match
+                      ? match.email
+                        ? `${match.display_name} (${match.email})`
+                        : match.display_name
+                      : trimmed
+                  })()}
+                </dd>
+              </div>
+              <div>
+                <dt className="text-xs text-muted">Follow-up scheduled at</dt>
+                <dd className="mt-0.5 font-medium text-foreground-strong">
+                  {followUpAt.trim()
+                    ? formatDateTime(toIsoStringOrNull(followUpAt))
+                    : 'Not scheduled'}
+                </dd>
+              </div>
+              <div className="sm:col-span-2">
+                <dt className="text-xs text-muted">Internal notes</dt>
+                <dd className="mt-1 whitespace-pre-wrap rounded border border-border bg-card p-2.5 text-xs text-foreground">
+                  {internalNotes.trim() || 'No internal notes.'}
+                </dd>
+              </div>
+            </dl>
+          </div>
+
+          <div className="flex items-center justify-end gap-2 border-t border-border pt-3">
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => setReviewLeadSaveOpen(false)}
+              disabled={saving}
+            >
+              Back to edit
+            </Button>
+            <Button
+              type="button"
+              onClick={() => void confirmLeadSave()}
+              loading={saving}
+            >
+              <CheckCircle2 size={14} className="mr-1.5" />
+              Verify &amp; save
+            </Button>
+          </div>
+        </div>
+      </Dialog>
+
+      <Dialog
+        open={reviewActivityOpen}
+        onClose={() => {
+          if (!submittingActivity) setReviewActivityOpen(false)
+        }}
+        title="Review activity before saving"
+        description="Verify the note or follow-up details below before adding them to the activity timeline."
+        className="max-w-lg"
+      >
+        <div className="space-y-4">
+          <div className="rounded-md border border-border bg-surface p-3.5 text-sm">
+            <dl className="grid gap-3 sm:grid-cols-2">
+              <div>
+                <dt className="text-xs text-muted">Activity kind</dt>
+                <dd className="mt-0.5 font-medium capitalize text-foreground-strong">
+                  {activityKind === 'follow_up' ? 'Follow-up' : 'Note'}
+                </dd>
+              </div>
+              <div>
+                <dt className="text-xs text-muted">Follow-up at</dt>
+                <dd className="mt-0.5 font-medium text-foreground-strong">
+                  {activityFollowUpAt.trim()
+                    ? formatDateTime(toIsoStringOrNull(activityFollowUpAt))
+                    : 'Not specified'}
+                </dd>
+              </div>
+              <div className="sm:col-span-2">
+                <dt className="text-xs text-muted">Activity details</dt>
+                <dd className="mt-1 whitespace-pre-wrap rounded border border-border bg-card p-2.5 text-xs text-foreground">
+                  {activityText.trim()}
+                </dd>
+              </div>
+            </dl>
+          </div>
+
+          <div className="flex items-center justify-end gap-2 border-t border-border pt-3">
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => setReviewActivityOpen(false)}
+              disabled={submittingActivity}
+            >
+              Back to edit
+            </Button>
+            <Button
+              type="button"
+              onClick={() => void confirmCreateActivity()}
+              loading={submittingActivity}
+            >
+              <CheckCircle2 size={14} className="mr-1.5" />
+              Verify &amp; save
+            </Button>
+          </div>
+        </div>
+      </Dialog>
     </AppLayout>
   )
 }

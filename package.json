@@ -7,8 +7,8 @@
     "dev": "vite --port=5174 --host=0.0.0.0",
     "build": "vite build",
     "preview": "vite preview",
-    "start": "vite preview --host 0.0.0.0 --port ${PORT:-3000}",
-    "clean": "rm -rf dist server.js",
+    "start": "vite preview --host 0.0.0.0 --port 3000",
+    "clean": "node -e \"require('fs').rmSync('dist', { recursive: true, force: true }); require('fs').rmSync('server.js', { force: true })\"",
     "lint": "tsc --noEmit",
     "test:contracts": "tsx scripts/verify-sprints.ts"
   },

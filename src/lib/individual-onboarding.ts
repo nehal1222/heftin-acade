@@ -1,3 +1,5 @@
+import { isValidIndianMobile, MOBILE_FORMAT_ERROR } from './mobile'
+
 export const EXAM_FAMILIES = [
   'UPSC CSE',
   'State PSC',
@@ -41,9 +43,8 @@ export function validateIndividualAccountStep(input: {
   }
 
   if (input.mobile && input.mobile.trim()) {
-    const digits = input.mobile.replace(/\D/g, '')
-    if (digits.length < 10 || digits.length > 15) {
-      errors.mobile = 'Enter a valid 10 to 15 digit mobile number.'
+    if (!isValidIndianMobile(input.mobile)) {
+      errors.mobile = MOBILE_FORMAT_ERROR
     }
   }
 

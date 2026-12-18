@@ -45,32 +45,32 @@ export const DEMO_ROLE_PRESETS: Array<{
   {
     key: 'super_admin',
     label: 'Super Admin',
-    login: import.meta.env.VITE_TEST_SUPER_ADMIN_LOGIN || 'superadmin@heftin.edu',
-    password: import.meta.env.VITE_TEST_SUPER_ADMIN_PASSWORD || 'superadmin@123',
+    login: import.meta.env?.VITE_TEST_SUPER_ADMIN_LOGIN || 'superadmin@heftin.edu',
+    password: import.meta.env?.VITE_TEST_SUPER_ADMIN_PASSWORD || 'superadmin@123',
   },
   {
     key: 'org_admin',
     label: 'Org Admin',
-    login: import.meta.env.VITE_TEST_ADMIN_LOGIN || 'admin@heftin.edu',
-    password: import.meta.env.VITE_TEST_ADMIN_PASSWORD || 'admin@123',
+    login: import.meta.env?.VITE_TEST_ADMIN_LOGIN || 'admin@heftin.edu',
+    password: import.meta.env?.VITE_TEST_ADMIN_PASSWORD || 'admin@123',
   },
   {
     key: 'faculty',
     label: 'Faculty',
-    login: import.meta.env.VITE_TEST_FACULTY_LOGIN || 'faculty@heftin.edu',
-    password: import.meta.env.VITE_TEST_FACULTY_PASSWORD || 'faculty@123',
+    login: import.meta.env?.VITE_TEST_FACULTY_LOGIN || 'faculty@heftin.edu',
+    password: import.meta.env?.VITE_TEST_FACULTY_PASSWORD || 'faculty@123',
   },
   {
     key: 'student',
     label: 'Student',
-    login: import.meta.env.VITE_TEST_STUDENT_LOGIN || 'student@heftin.edu',
-    password: import.meta.env.VITE_TEST_STUDENT_PASSWORD || 'student@123',
+    login: import.meta.env?.VITE_TEST_STUDENT_LOGIN || 'student@heftin.edu',
+    password: import.meta.env?.VITE_TEST_STUDENT_PASSWORD || 'student@123',
   },
   {
     key: 'individual',
     label: 'Individual',
-    login: import.meta.env.VITE_TEST_INDIVIDUAL_LOGIN || 'individual@heftin.edu',
-    password: import.meta.env.VITE_TEST_INDIVIDUAL_PASSWORD || 'individual@123',
+    login: import.meta.env?.VITE_TEST_INDIVIDUAL_LOGIN || 'individual@heftin.edu',
+    password: import.meta.env?.VITE_TEST_INDIVIDUAL_PASSWORD || 'individual@123',
   },
 ]
 
@@ -230,20 +230,20 @@ function buildSeededAccounts(): DevelopmentAccount[] {
     { code: 'ethics', display_name: 'Ethics & Essay', as: 'student' as const },
   ]
 
-  const adminLogin = import.meta.env.VITE_TEST_ADMIN_LOGIN || 'admin@heftin.edu'
-  const adminPassword = import.meta.env.VITE_TEST_ADMIN_PASSWORD || 'admin@123'
+  const adminLogin = import.meta.env?.VITE_TEST_ADMIN_LOGIN || 'admin@heftin.edu'
+  const adminPassword = import.meta.env?.VITE_TEST_ADMIN_PASSWORD || 'admin@123'
 
-  const studentLogin = import.meta.env.VITE_TEST_STUDENT_LOGIN || 'student@heftin.edu'
-  const studentPassword = import.meta.env.VITE_TEST_STUDENT_PASSWORD || 'student@123'
+  const studentLogin = import.meta.env?.VITE_TEST_STUDENT_LOGIN || 'student@heftin.edu'
+  const studentPassword = import.meta.env?.VITE_TEST_STUDENT_PASSWORD || 'student@123'
 
-  const facultyLogin = import.meta.env.VITE_TEST_FACULTY_LOGIN || 'faculty@heftin.edu'
-  const facultyPassword = import.meta.env.VITE_TEST_FACULTY_PASSWORD || 'faculty@123'
+  const facultyLogin = import.meta.env?.VITE_TEST_FACULTY_LOGIN || 'faculty@heftin.edu'
+  const facultyPassword = import.meta.env?.VITE_TEST_FACULTY_PASSWORD || 'faculty@123'
 
-  const superAdminLogin = import.meta.env.VITE_TEST_SUPER_ADMIN_LOGIN || 'superadmin@heftin.edu'
-  const superAdminPassword = import.meta.env.VITE_TEST_SUPER_ADMIN_PASSWORD || 'superadmin@123'
+  const superAdminLogin = import.meta.env?.VITE_TEST_SUPER_ADMIN_LOGIN || 'superadmin@heftin.edu'
+  const superAdminPassword = import.meta.env?.VITE_TEST_SUPER_ADMIN_PASSWORD || 'superadmin@123'
 
-  const individualLogin = import.meta.env.VITE_TEST_INDIVIDUAL_LOGIN || 'individual@heftin.edu'
-  const individualPassword = import.meta.env.VITE_TEST_INDIVIDUAL_PASSWORD || 'individual@123'
+  const individualLogin = import.meta.env?.VITE_TEST_INDIVIDUAL_LOGIN || 'individual@heftin.edu'
+  const individualPassword = import.meta.env?.VITE_TEST_INDIVIDUAL_PASSWORD || 'individual@123'
 
   return [
     {
@@ -618,7 +618,7 @@ function buildDirectoryAccounts(existingEmails: Set<string>): DevelopmentAccount
       name: 'Heftin Academy Test Organization',
       display_name: 'Heftin Academy Test Organization',
     }
-    const defaultPassword = import.meta.env.VITE_TEST_USER_PASSWORD || 'welcome@123'
+    const defaultPassword = import.meta.env?.VITE_TEST_USER_PASSWORD || 'welcome@123'
     const passwordOverrides = readPasswordOverrides()
     const accounts: DevelopmentAccount[] = []
 
@@ -704,12 +704,17 @@ function applyOverrides(account: DevelopmentAccount): DevelopmentAccount {
     }
   }
 
+  const sanitizedOverrideProfile =
+    overrides?.profile && account.key === 'super_admin' && !overrides.profile.email_verified_at
+      ? { ...overrides.profile, email_verified: false }
+      : overrides?.profile
+
   const mergedUser: AuthUser = overrides
     ? {
         ...account.user,
         ...overrides,
         status: syncedStatus,
-        profile: overrides.profile ?? account.user.profile,
+        profile: sanitizedOverrideProfile ?? account.user.profile,
       }
     : {
         ...account.user,
@@ -1002,6 +1007,7 @@ export const developmentAuthService = {
           city: target.user.profile?.city ?? '',
           bio: target.user.profile?.bio,
           email_verified: true,
+          email_verified_at: new Date().toISOString(),
           profile_completed: target.user.profile?.profile_completed ?? false,
         },
       },
@@ -1063,7 +1069,8 @@ export const developmentAuthService = {
           payload.study_hours_per_week ?? existingProfile?.study_hours_per_week ?? 0,
         city: payload.city !== undefined ? payload.city.trim() : (existingProfile?.city ?? ''),
         bio: payload.bio !== undefined ? payload.bio.trim() : (existingProfile?.bio ?? ''),
-        email_verified: existingProfile?.email_verified ?? true,
+        email_verified: existingProfile?.email_verified ?? false,
+        email_verified_at: existingProfile?.email_verified_at ?? null,
         profile_completed: Boolean(
           existingProfile?.profile_completed ||
             (payload.target_exam && payload.city && nextPreferredSubjects.length > 0),

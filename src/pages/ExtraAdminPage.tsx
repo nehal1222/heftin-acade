@@ -420,7 +420,7 @@ export function ExtraAdminPage() {
     } catch (err) {
       setFieldErrors(getFieldErrors(err))
       setError(
-        getErrorMessage(err, 'Unable to create the extra admin role.'),
+        getErrorMessage(err, 'Unable to create the custom staff role.'),
       )
     } finally {
       setIsSubmitting(false)
@@ -470,7 +470,7 @@ export function ExtraAdminPage() {
           </p>
 
           <h1 className="mt-2 text-2xl font-semibold text-foreground-strong">
-            Create extra admin
+            Provision custom staff role
           </h1>
 
           <p className="mt-2 text-sm text-muted">
@@ -535,14 +535,14 @@ export function ExtraAdminPage() {
           <AsyncState
             state="forbidden"
             title="Extra admin creation unavailable"
-            description="Your account does not have all the rights required to create an extra admin role and user."
+            description="Your account does not have all the rights required to create a custom staff role and user."
           />
         )}
 
         {ceiling && ceiling.items.length === 0 && canCreateExtraAdmin && (
           <CeilingNotice
             ceilingModules={ceiling.items}
-            screenTitle="Extra Admin"
+            screenTitle="Custom Staff Provisioning"
           />
         )}
 

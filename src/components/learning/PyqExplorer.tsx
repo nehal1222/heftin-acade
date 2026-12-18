@@ -4,7 +4,6 @@ import {
   CheckCircle2,
   Eye,
   EyeOff,
-  RefreshCw,
   RotateCcw,
   Search,
   XCircle,
@@ -52,8 +51,6 @@ export function PyqExplorer({ compact = false }: PyqExplorerProps) {
 
   const [loadState, setLoadState] = useState<ApiStateKind | 'ready'>('loading')
   const [loadError, setLoadError] = useState<string | null>(null)
-  const [refreshing, setRefreshing] = useState(false)
-  const [notice, setNotice] = useState<string | null>(null)
 
   const [search, setSearch] = useState('')
   const [examFilter, setExamFilter] = useState<string>('all')
@@ -104,36 +101,6 @@ export function PyqExplorer({ compact = false }: PyqExplorerProps) {
   useEffect(() => {
     void fetchPyqs()
   }, [fetchPyqs])
-
-  async function handleRefresh() {
-    if (loadState !== 'ready') {
-      await fetchPyqs()
-      return
-    }
-    setRefreshing(true)
-    setNotice(null)
-    setLoadError(null)
-    try {
-      const [res] = await Promise.all([
-        learningService.listPyqsPage(queryParams),
-        new Promise((resolve) => setTimeout(resolve, 200)),
-      ])
-      setItems(res.items)
-      setTotal(res.total)
-      setFacets((prev) => ({
-        years: res.facets.years.length > 0 ? res.facets.years : prev.years,
-        exams: res.facets.exams.length > 0 ? res.facets.exams : prev.exams,
-        subjects: res.facets.subjects.length > 0 ? res.facets.subjects : prev.subjects,
-      }))
-      setNotice(
-        `PYQ archive refreshed (${res.total} matching question${res.total === 1 ? '' : 's'}).`,
-      )
-    } catch (err) {
-      setLoadError(getErrorMessage(err, 'Failed to refresh PYQs.'))
-    } finally {
-      setRefreshing(false)
-    }
-  }
 
   function resetFilters() {
     setSearch('')
@@ -213,35 +180,17 @@ export function PyqExplorer({ compact = false }: PyqExplorerProps) {
           title="Previous Year Questions (PYQs)"
           description="Practice tagged past examination questions filtered by exam, year, subject, and difficulty."
           action={
-            <div className="flex flex-wrap items-center gap-2">
-              {hasActiveFilter && (
+            hasActiveFilter ? (
+              <div className="flex flex-wrap items-center gap-2">
                 <Button type="button" variant="ghost" size="sm" onClick={resetFilters}>
                   <RotateCcw size={13} className="mr-1.5" />
                   Reset
                 </Button>
-              )}
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                onClick={() => void handleRefresh()}
-                disabled={refreshing || loadState === 'loading'}
-              >
-                <RefreshCw
-                  size={13}
-                  className={`mr-1.5 ${refreshing || loadState === 'loading' ? 'animate-spin' : ''}`}
-                />
-                {refreshing ? 'Refreshing...' : 'Refresh'}
-              </Button>
-            </div>
+              </div>
+            ) : undefined
           }
         />
 
-        {notice && (
-          <Alert variant="success" onDismiss={() => setNotice(null)}>
-            {notice}
-          </Alert>
-        )}
         {loadError && (
           <Alert variant="error" onDismiss={() => setLoadError(null)}>
             {loadError}

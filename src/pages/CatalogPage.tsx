@@ -1,87 +1,101 @@
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react'
-import { ChevronDown, ChevronUp, Lock, Package, Plus, Shield, Trash2 } from 'lucide-react'
+import { useSearchParams } from 'react-router-dom'
+import { Lock, Plus, Search, Trash2 } from 'lucide-react'
 import { AppLayout } from '@/layouts/AppLayout'
 import { Alert } from '@/components/ui/Alert'
 import { AsyncState } from '@/components/ui/AsyncState'
 import { Button } from '@/components/ui/Button'
 import { Card } from '@/components/ui/Card'
+import { Checkbox } from '@/components/ui/Checkbox'
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog'
 import { Dialog } from '@/components/ui/Dialog'
 import { FormField } from '@/components/ui/FormField'
 import { Input } from '@/components/ui/Input'
 import { Select } from '@/components/ui/Select'
-import { WorkspaceHeader } from '@/components/dashboard/DashboardPrimitives'
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from '@/components/ui/Table'
+import {
+  StatusPill,
+  WorkspaceHeader,
+  WorkspaceTabs,
+} from '@/components/dashboard/DashboardPrimitives'
+import { ModuleBundlesPanel } from '@/components/platform/ModuleBundlesPanel'
 import { useAuth } from '@/contexts/useAuth'
 import { getApiState } from '@/lib/api-state'
 import { getErrorMessage } from '@/lib/axios'
-import { ENTITLEMENT_BUNDLES } from '@/lib/entitlement-bundles'
 import {
+  ACTOR_DISPLAY_ORDER,
   MODULE_AUDIENCE_POLICY_LABELS,
   RIGHT_SPECIFICATIONS,
+  RIGHTS,
+  resolveActorsForModule,
+  resolveActorsForRight,
   resolveModuleAudiencePolicy,
   type ModuleAudiencePolicy,
 } from '@/lib/rights'
 import { academyWorkspaceService } from '@/services/academy-workspace.service'
 import { catalogService } from '@/services/catalog.service'
-import type { ModuleOut } from '@/types/catalog'
+import { moduleBundleService } from '@/services/module-bundle.service'
+import type { ModuleOut, RightOut } from '@/types/catalog'
 
-type KindFilter = 'all' | 'subject' | 'capability'
 type AudienceFilter = 'all' | ModuleAudiencePolicy
+export type CatalogTab = 'rights' | 'bundles' | 'modules'
+type RightStatusFilter = 'all' | 'active' | 'inactive'
+type RightScopeFilter = 'all' | 'tenant' | 'platform'
+type ModuleKindFilter = 'all' | 'subject' | 'capability'
 
-const ROLE_RIGHTS_SUMMARY: Array<{
-  role: string
-  scope: string
-  summary: string
-}> = [
-  {
-    role: 'Super Admin',
-    scope: 'Platform-wide',
-    summary:
-      'Manages organizations, module ceilings, entitlement bundles, module audience policies, role locks, leads, and cross-org question banks.',
-  },
-  {
-    role: 'Org Admin',
-    scope: 'Organization Ceiling',
-    summary:
-      'Manages departments, batches, users, roles, custom modules, attendance, and submits module ceiling requests (cannot approve or bypass ceiling).',
-  },
-  {
-    role: 'Faculty',
-    scope: 'Assigned Academic Scope',
-    summary:
-      'Authors and publishes tests, manages question banks & study material, evaluates Mains scripts, and marks cohort attendance.',
-  },
-  {
-    role: 'Student',
-    scope: 'Enrolled Cohort',
-    summary:
-      'Attempts scheduled Prelims & Mains tests, reads assigned study material, and views personal attendance records in their profile.',
-  },
-  {
-    role: 'Individual',
-    scope: 'Self-Paced Account',
-    summary:
-      'Accesses self-paced Prelims & Mains practice, personal study materials, performance analytics, and personal activity history.',
-  },
-]
-
-export function CatalogPage() {
-  const { user, access } = useAuth()
+export function CatalogPage({ initialTab }: { initialTab?: CatalogTab }) {
+  const { user, access, hasRight } = useAuth()
+  const [searchParams, setSearchParams] = useSearchParams()
   const canEditCatalog = access.heftin_admin
+  const canViewBundles =
+    canEditCatalog ||
+    hasRight(RIGHTS.PLATFORM_CATALOG_VIEW) ||
+    hasRight(RIGHTS.PLATFORM_CEILINGS_EDIT)
+
+  const requestedTab = searchParams.get('tab') as CatalogTab | null
+  const activeTab: CatalogTab =
+    requestedTab === 'bundles' && canViewBundles
+      ? 'bundles'
+      : requestedTab === 'modules'
+        ? 'modules'
+        : requestedTab === 'rights'
+          ? 'rights'
+          : initialTab === 'bundles' && canViewBundles
+            ? 'bundles'
+            : initialTab ?? 'rights'
+
+  function handleTabChange(nextTab: CatalogTab) {
+    const next = new URLSearchParams(searchParams)
+    next.set('tab', nextTab)
+    setSearchParams(next, { replace: true })
+  }
 
   const [modules, setModules] = useState<ModuleOut[]>([])
+  const [apiRights, setApiRights] = useState<RightOut[]>([])
+  const [bundleCount, setBundleCount] = useState<number>(0)
   const [search, setSearch] = useState('')
-  const [kindFilter, setKindFilter] = useState<KindFilter>('all')
   const [audienceFilter, setAudienceFilter] = useState<AudienceFilter>('all')
-  const [selectedBundleId, setSelectedBundleId] = useState<string | null>(null)
-  const [showRightsMatrix, setShowRightsMatrix] = useState(false)
+  const [moduleKindFilter, setModuleKindFilter] = useState<ModuleKindFilter>('all')
+  const [moduleRoleFilter, setModuleRoleFilter] = useState<string>('all')
+  const [moduleStatusFilter, setModuleStatusFilter] = useState<RightStatusFilter>('all')
+  const [rightSearch, setRightSearch] = useState('')
+  const [rightRoleFilter, setRightRoleFilter] = useState<string>('all')
+  const [rightModuleFilter, setRightModuleFilter] = useState<string>('all')
+  const [rightScopeFilter, setRightScopeFilter] = useState<RightScopeFilter>('all')
+  const [rightStatusFilter, setRightStatusFilter] = useState<RightStatusFilter>('all')
   const [state, setState] = useState<'loading' | 'empty' | 'error' | 'forbidden' | 'notFound'>('loading')
   const [error, setError] = useState('')
   const [notice, setNotice] = useState<string | null>(null)
 
   const [addRightModal, setAddRightModal] = useState<{ moduleCode: string; levelCode: string } | null>(null)
-  const [rightCode, setRightCode] = useState('')
-  const [rightLabel, setRightLabel] = useState('')
+  const [selectedRightCodes, setSelectedRightCodes] = useState<string[]>([])
 
   const [addModOpen, setAddModOpen] = useState(false)
   const [newModCode, setNewModCode] = useState('')
@@ -91,13 +105,27 @@ export function CatalogPage() {
   const [newModDesc, setNewModDesc] = useState('')
   const [deletingModule, setDeletingModule] = useState<ModuleOut | null>(null)
 
+  const refreshBundleCount = useCallback(async () => {
+    if (!canViewBundles) return
+    try {
+      const items = await moduleBundleService.listAllBundles()
+      setBundleCount(items.length)
+    } catch {
+      // Non-blocking count
+    }
+  }, [canViewBundles])
+
   const load = useCallback(async () => {
     setState('loading')
     setError('')
     try {
-      const result = await catalogService.listModules()
-      const merged = academyWorkspaceService.getCustomCatalog(result)
+      const [modulesResult, rightsResult] = await Promise.all([
+        catalogService.listModules(),
+        catalogService.listRights().catch(() => [] as RightOut[]),
+      ])
+      const merged = academyWorkspaceService.getCustomCatalog(modulesResult)
       setModules(merged)
+      setApiRights(rightsResult)
       setState('empty')
     } catch (err) {
       setState(getApiState(err))
@@ -107,24 +135,193 @@ export function CatalogPage() {
 
   useEffect(() => {
     void load()
-  }, [load])
+    void refreshBundleCount()
+  }, [load, refreshBundleCount])
 
-  const selectedBundle = useMemo(
-    () => ENTITLEMENT_BUNDLES.find((bundle) => bundle.id === selectedBundleId) ?? null,
-    [selectedBundleId],
-  )
+  const moduleNameMap = useMemo(() => {
+    const map = new Map<string, string>()
+    map.set('platform', 'Platform')
+    for (const mod of modules) {
+      map.set(mod.code, mod.display_name || mod.code)
+    }
+    return map
+  }, [modules])
+
+  const catalogRights = useMemo(() => {
+    const byKey = new Map<
+      string,
+      {
+        key: string
+        code: string
+        display_name: string
+        description: string
+        moduleCode: string
+        moduleLabel: string
+        actors: string[]
+        isPlatform: boolean
+        isActive: boolean
+      }
+    >()
+
+    function upsertRight(item: RightOut) {
+      const moduleCode =
+        item.module ??
+        (item.code.includes('.') ? item.code.slice(0, item.code.indexOf('.')) : 'general')
+      const key = `${moduleCode}:${item.code}`
+      const spec = RIGHT_SPECIFICATIONS[item.code]
+      const isPlatform = item.is_platform || item.code.startsWith('platform.')
+      const actors = resolveActorsForRight(item.code, {
+        audience: item.audience,
+        isPlatform,
+        moduleCode: item.module,
+        catalogModules: modules,
+      })
+
+      const existing = byKey.get(key)
+      if (existing) {
+        const mergedActors = Array.from(new Set([...existing.actors, ...actors]))
+        existing.actors = mergedActors
+        return
+      }
+
+      byKey.set(key, {
+        key,
+        code: item.code,
+        display_name: spec?.label ?? item.display_name ?? item.code,
+        description: spec?.description ?? item.description ?? '',
+        moduleCode,
+        moduleLabel: moduleNameMap.get(moduleCode) ?? moduleCode,
+        actors,
+        isPlatform,
+        isActive: item.is_active,
+      })
+    }
+
+    for (const r of apiRights) {
+      upsertRight(r)
+    }
+
+    // Ensure rights added dynamically to catalog module levels also appear
+    for (const mod of modules) {
+      for (const lvl of mod.levels ?? []) {
+        for (const add of lvl.adds ?? []) {
+          upsertRight({
+            code: add.code,
+            display_name: add.display_name,
+            description: add.description ?? RIGHT_SPECIFICATIONS[add.code]?.description ?? `${mod.display_name} — ${lvl.display_name}`,
+            module: mod.code,
+            level: lvl.code,
+            audience: lvl.audience,
+            subject_bound: mod.subject_bound,
+            is_platform: false,
+            is_active: mod.is_active,
+          })
+        }
+      }
+    }
+
+    // Ensure platform rights are represented when viewing the full catalog
+    if (canViewBundles) {
+      for (const spec of Object.values(RIGHT_SPECIFICATIONS)) {
+        if (!spec.code.startsWith('platform.')) continue
+        upsertRight({
+          code: spec.code,
+          display_name: spec.label,
+          description: spec.description,
+          module: 'platform',
+          level: 'platform_admin',
+          audience: 'staff',
+          subject_bound: false,
+          is_platform: true,
+          is_active: true,
+        })
+      }
+    }
+
+    return Array.from(byKey.values()).sort((a, b) => {
+      const modCmp = a.moduleLabel.localeCompare(b.moduleLabel)
+      if (modCmp !== 0) return modCmp
+      return a.display_name.localeCompare(b.display_name)
+    })
+  }, [apiRights, modules, moduleNameMap, canViewBundles])
+
+  const rightModuleOptions = useMemo(() => {
+    const map = new Map<string, string>()
+    for (const item of catalogRights) {
+      map.set(item.moduleCode, item.moduleLabel)
+    }
+    return Array.from(map.entries())
+      .map(([code, label]) => ({ code, label }))
+      .sort((a, b) => a.label.localeCompare(b.label))
+  }, [catalogRights])
+
+  const rightStatusCounts = useMemo(() => {
+    const active = catalogRights.filter((r) => r.isActive).length
+    return {
+      all: catalogRights.length,
+      active,
+      inactive: catalogRights.length - active,
+    }
+  }, [catalogRights])
+
+  const filteredRights = useMemo(() => {
+    const q = rightSearch.trim().toLowerCase()
+    return catalogRights.filter((item) => {
+      if (rightRoleFilter !== 'all' && !item.actors.includes(rightRoleFilter)) return false
+      if (rightModuleFilter !== 'all' && item.moduleCode !== rightModuleFilter) return false
+      if (rightScopeFilter === 'platform' && !item.isPlatform) return false
+      if (rightScopeFilter === 'tenant' && item.isPlatform) return false
+      if (rightStatusFilter === 'active' && !item.isActive) return false
+      if (rightStatusFilter === 'inactive' && item.isActive) return false
+      if (!q) return true
+      return `${item.display_name} ${item.code} ${item.description} ${item.moduleLabel} ${item.actors.join(' ')}`
+        .toLowerCase()
+        .includes(q)
+    })
+  }, [
+    catalogRights,
+    rightSearch,
+    rightRoleFilter,
+    rightModuleFilter,
+    rightScopeFilter,
+    rightStatusFilter,
+  ])
+
+  const hasActiveRightFilters =
+    Boolean(rightSearch.trim()) ||
+    rightRoleFilter !== 'all' ||
+    rightModuleFilter !== 'all' ||
+    rightScopeFilter !== 'all' ||
+    rightStatusFilter !== 'all'
+
+  function clearRightFilters() {
+    setRightSearch('')
+    setRightRoleFilter('all')
+    setRightModuleFilter('all')
+    setRightScopeFilter('all')
+    setRightStatusFilter('all')
+  }
 
   const filtered = useMemo(() => {
     const query = search.trim().toLowerCase()
-    const bundleSet = selectedBundle ? new Set(selectedBundle.modules) : null
 
     return modules.filter((module) => {
-      if (bundleSet && !bundleSet.has(module.code)) return false
-      if (kindFilter === 'subject' && module.kind !== 'subject') return false
-      if (kindFilter === 'capability' && module.kind === 'subject') return false
       const policy = resolveModuleAudiencePolicy(module)
       if (audienceFilter !== 'all' && policy !== audienceFilter) {
         return false
+      }
+      if (moduleKindFilter !== 'all' && module.kind !== moduleKindFilter) {
+        return false
+      }
+      if (moduleStatusFilter === 'active' && !module.is_active) {
+        return false
+      }
+      if (moduleStatusFilter === 'inactive' && module.is_active) {
+        return false
+      }
+      if (moduleRoleFilter !== 'all') {
+        const actors = resolveActorsForModule(module.code, modules)
+        if (!actors.includes(moduleRoleFilter)) return false
       }
       if (!query) return true
       const levelRightsText = (module.levels ?? [])
@@ -134,7 +331,22 @@ export function CatalogPage() {
         .toLowerCase()
         .includes(query)
     })
-  }, [modules, search, kindFilter, audienceFilter, selectedBundle])
+  }, [modules, search, audienceFilter, moduleKindFilter, moduleRoleFilter, moduleStatusFilter])
+
+  const hasActiveModuleFilters =
+    Boolean(search.trim()) ||
+    audienceFilter !== 'all' ||
+    moduleKindFilter !== 'all' ||
+    moduleRoleFilter !== 'all' ||
+    moduleStatusFilter !== 'all'
+
+  function clearModuleFilters() {
+    setSearch('')
+    setAudienceFilter('all')
+    setModuleKindFilter('all')
+    setModuleRoleFilter('all')
+    setModuleStatusFilter('all')
+  }
 
   function handleUpdateAudiencePolicy(moduleCode: string, policy: ModuleAudiencePolicy) {
     const next = modules.map((mod) => {
@@ -183,41 +395,179 @@ export function CatalogPage() {
     )
   }
 
-  function handleAddRight(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault()
-    if (!addRightModal || !rightCode.trim() || !rightLabel.trim()) return
+  const activeAddModule = useMemo(
+    () => (addRightModal ? modules.find((m) => m.code === addRightModal.moduleCode) ?? null : null),
+    [addRightModal, modules],
+  )
 
+  const activeAddLevels = useMemo(() => activeAddModule?.levels ?? [], [activeAddModule])
+
+  const activeAddLevel = useMemo(() => {
+    if (!addRightModal || activeAddLevels.length === 0) return null
+    return activeAddLevels.find((l) => l.code === addRightModal.levelCode) ?? activeAddLevels[0]
+  }, [addRightModal, activeAddLevels])
+
+  const capabilityOptions = useMemo(() => {
+    if (!activeAddModule) {
+      return [] as Array<{ code: string; label: string; description: string }>
+    }
+    const modCode = activeAddModule.code
+    const modName = activeAddModule.display_name
+    const lowerName = modName.toLowerCase()
+    const map = new Map<string, { code: string; label: string; description: string }>()
+
+    for (const existing of activeAddLevel?.adds ?? []) {
+      const spec = RIGHT_SPECIFICATIONS[existing.code]
+      map.set(existing.code, {
+        code: existing.code,
+        label: existing.display_name || spec?.label || existing.code,
+        description:
+          existing.description || spec?.description || `Can use ${existing.display_name.toLowerCase()}.`,
+      })
+    }
+
+    for (const spec of Object.values(RIGHT_SPECIFICATIONS)) {
+      if (!spec.code.startsWith(`${modCode}.`)) continue
+      if (!map.has(spec.code)) {
+        map.set(spec.code, {
+          code: spec.code,
+          label: spec.label,
+          description: spec.description,
+        })
+      }
+    }
+
+    const commonActions = [
+      {
+        suffix: 'view',
+        label: `View ${modName}`,
+        description: `Can browse and read ${lowerName} items.`,
+      },
+      {
+        suffix: 'create',
+        label: `Create ${modName}`,
+        description: `Can add new entries inside ${lowerName}.`,
+      },
+      {
+        suffix: 'edit',
+        label: `Edit ${modName}`,
+        description: `Can modify existing ${lowerName} records.`,
+      },
+      {
+        suffix: 'schedule',
+        label: `Schedule / Assign ${modName}`,
+        description: `Can assign or schedule ${lowerName} for batches.`,
+      },
+      {
+        suffix: 'publish',
+        label: `Publish ${modName}`,
+        description: `Can publish ${lowerName} updates live to learners.`,
+      },
+      {
+        suffix: 'approve',
+        label: `Approve ${modName}`,
+        description: `Can review and approve pending ${lowerName} changes.`,
+      },
+      {
+        suffix: 'export',
+        label: `Export ${modName}`,
+        description: `Can download and export ${lowerName} reports.`,
+      },
+      {
+        suffix: 'bulk_manage',
+        label: `Bulk Manage ${modName}`,
+        description: `Can import or update multiple ${lowerName} records at once.`,
+      },
+      {
+        suffix: 'audit',
+        label: `View ${modName} Audit Trail`,
+        description: `Can inspect past changes and activity in ${lowerName}.`,
+      },
+      {
+        suffix: 'deactivate',
+        label: `Deactivate / Archive ${modName}`,
+        description: `Can pause or archive ${lowerName} items without deleting them.`,
+      },
+      {
+        suffix: 'delete',
+        label: `Delete ${modName}`,
+        description: `Can permanently remove ${lowerName} items.`,
+      },
+      {
+        suffix: 'settings',
+        label: `Configure ${modName} Settings`,
+        description: `Can change rules and preferences for ${lowerName}.`,
+      },
+    ]
+
+    for (const action of commonActions) {
+      const code = `${modCode}.${action.suffix}`
+      if (!map.has(code)) {
+        map.set(code, {
+          code,
+          label: action.label,
+          description: action.description,
+        })
+      }
+    }
+
+    return Array.from(map.values())
+  }, [activeAddModule, activeAddLevel])
+
+  function openAddRightModal(moduleCode: string, levelCode: string) {
+    const mod = modules.find((m) => m.code === moduleCode)
+    const lvl = mod?.levels?.find((l) => l.code === levelCode) ?? mod?.levels?.[0]
+    setAddRightModal({ moduleCode, levelCode: lvl?.code ?? levelCode })
+    setSelectedRightCodes((lvl?.adds ?? []).map((r) => r.code))
+  }
+
+  function toggleCapability(code: string) {
+    setSelectedRightCodes((prev) =>
+      prev.includes(code) ? prev.filter((item) => item !== code) : [...prev, code],
+    )
+  }
+
+  function handleSaveRights(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    if (!addRightModal || !activeAddModule || !activeAddLevel) return
+
+    const optionMap = new Map(capabilityOptions.map((opt) => [opt.code, opt]))
+    const nextAdds = selectedRightCodes.map((code) => {
+      const existing = activeAddLevel.adds.find((r) => r.code === code)
+      const opt = optionMap.get(code)
+      return {
+        code,
+        display_name: existing?.display_name || opt?.label || code,
+        description: existing?.description || opt?.description,
+        reason: existing?.reason,
+      }
+    })
+
+    const targetLevelCode = activeAddLevel.code
     const next = modules.map((mod) => {
       if (mod.code !== addRightModal.moduleCode) return mod
       return {
         ...mod,
         levels: (mod.levels ?? []).map((lvl) =>
-          lvl.code === addRightModal.levelCode
-            ? {
-                ...lvl,
-                adds: [
-                  ...lvl.adds.filter((r) => r.code !== rightCode.trim()),
-                  { code: rightCode.trim(), display_name: rightLabel.trim() },
-                ],
-              }
-            : lvl,
+          lvl.code === targetLevelCode ? { ...lvl, adds: nextAdds } : lvl,
         ),
       }
     })
+
     setModules(academyWorkspaceService.saveCustomCatalog(next))
     academyWorkspaceService.logActivity({
       actor: user?.full_name || 'Super Admin',
       actorId: user?.id,
       actorEmail: user?.email,
       role: 'Super Admin',
-      action: `Added right "${rightCode.trim()}"`,
-      target: `${addRightModal.moduleCode} / ${addRightModal.levelCode}`,
+      action: `Updated permissions (${nextAdds.length} allowed)`,
+      target: `${addRightModal.moduleCode} / ${targetLevelCode}`,
       category: 'access',
     })
     setAddRightModal(null)
-    setRightCode('')
-    setRightLabel('')
-    setNotice('Right added to catalog.')
+    setNotice(
+      `Saved ${nextAdds.length} permission${nextAdds.length === 1 ? '' : 's'} for ${activeAddModule.display_name} (${activeAddLevel.display_name}).`,
+    )
   }
 
   function handleRemoveRight(moduleCode: string, levelCode: string, code: string) {
@@ -321,19 +671,16 @@ export function CatalogPage() {
       <div className="mx-auto max-w-6xl space-y-6">
         <WorkspaceHeader
           initials="RC"
-          title={canEditCatalog ? 'Rights Catalog & Bundles' : 'Module Catalog'}
+          title="Rights Catalog"
           subtitle={
             canEditCatalog
-              ? 'Standard modules, entitlement bundles, access levels, and rights assigned across Heftin Academy.'
-              : 'Read-only catalog of modules, access levels, and rights available within your organization ceiling.'
+              ? 'Everything people can be allowed to do in Heftin Academy. Grant modules, bundles, and rights to each academy on the Academy Access page.'
+              : 'Read-only catalog of rights, modules, and access levels available within your organization ceiling.'
           }
           meta={[
+            { label: 'Rights', value: catalogRights.length },
+            ...(canViewBundles ? [{ label: 'Bundles', value: bundleCount }] : []),
             { label: 'Modules', value: modules.length },
-            { label: 'Subjects', value: modules.filter((m) => m.kind === 'subject').length },
-            { label: 'Capabilities', value: modules.filter((m) => m.kind !== 'subject').length },
-            ...(canEditCatalog
-              ? [{ label: 'Bundles', value: ENTITLEMENT_BUNDLES.length }]
-              : []),
           ]}
           actions={
             canEditCatalog ? (
@@ -356,171 +703,354 @@ export function CatalogPage() {
           </Alert>
         )}
 
-        <Card className="space-y-3">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex items-center gap-2">
-              <Shield size={16} className="text-primary" />
-              <div>
-                <h2 className="text-sm font-semibold text-foreground-strong">
-                  Role Rights Specification
-                </h2>
-                <p className="text-xs text-muted">
-                  Clear permission boundaries across Super Admin, Org Admin, Faculty, Student, and Individual roles.
-                </p>
-              </div>
-            </div>
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              onClick={() => setShowRightsMatrix((prev) => !prev)}
-            >
-              {showRightsMatrix ? (
-                <>
-                  Hide matrix <ChevronUp size={14} className="ml-1" />
-                </>
-              ) : (
-                <>
-                  View matrix <ChevronDown size={14} className="ml-1" />
-                </>
-              )}
-            </Button>
+        <div className="grid gap-3 md:grid-cols-3">
+          <div className="rounded-lg border border-border bg-card p-4">
+            <p className="text-xs font-semibold uppercase tracking-wide text-primary">Right</p>
+            <p className="mt-1 text-xs leading-relaxed text-muted">
+              One thing a person can do in Heftin Academy, for example &ldquo;View &amp; Attempt Tests&rdquo; or &ldquo;Mark &amp; Update Attendance&rdquo;.
+            </p>
           </div>
-
-          {showRightsMatrix && (
-            <div className="grid gap-3 border-t border-border pt-3 md:grid-cols-2 lg:grid-cols-5">
-              {ROLE_RIGHTS_SUMMARY.map((item) => (
-                <div key={item.role} className="rounded-md border border-border bg-surface p-3">
-                  <p className="text-xs font-semibold text-foreground-strong">{item.role}</p>
-                  <p className="mt-0.5 text-[11px] font-medium text-primary">{item.scope}</p>
-                  <p className="mt-1.5 text-[11px] leading-relaxed text-muted">{item.summary}</p>
-                </div>
-              ))}
-            </div>
-          )}
-        </Card>
-
-        {canEditCatalog && state === 'empty' && modules.length > 0 && (
-          <Card className="space-y-4">
-            <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-              <div className="flex items-center gap-2">
-                <Package size={16} className="text-primary" />
-                <div>
-                  <h2 className="text-sm font-semibold text-foreground-strong">
-                    Entitlement Bundles
-                  </h2>
-                  <p className="text-xs text-muted">
-                    Select a bundle to filter the modules included in that preset, or apply bundles directly from Platform Administration.
-                  </p>
-                </div>
-              </div>
-              {selectedBundle && (
-                <Button
-                  size="sm"
-                  variant="outline"
-                  onClick={() => setSelectedBundleId(null)}
-                >
-                  Clear bundle filter
-                </Button>
-              )}
-            </div>
-
-            <div className="grid gap-3 md:grid-cols-2 lg:grid-cols-4">
-              {ENTITLEMENT_BUNDLES.map((bundle) => {
-                const active = selectedBundleId === bundle.id
-                return (
-                  <button
-                    key={bundle.id}
-                    type="button"
-                    onClick={() =>
-                      setSelectedBundleId(active ? null : bundle.id)
-                    }
-                    className={`rounded-control border p-3.5 text-left transition-colors ${
-                      active
-                        ? 'border-primary bg-primary-soft/30 shadow-xs'
-                        : 'border-border bg-surface hover:border-primary/50'
-                    }`}
-                  >
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="text-xs font-semibold text-foreground-strong">
-                        {bundle.name}
-                      </span>
-                      <span className="rounded-full border border-border bg-card px-2 py-0.5 font-mono text-[10px] font-semibold text-primary">
-                        {bundle.modules.length}
-                      </span>
-                    </div>
-                    <p className="mt-1 text-[11px] font-medium text-foreground">
-                      {bundle.tagline}
-                    </p>
-                    <p className="mt-1 line-clamp-2 text-[11px] text-muted">
-                      {bundle.description}
-                    </p>
-                  </button>
-                )
-              })}
-            </div>
-          </Card>
-        )}
-
-        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-          <Input
-            value={search}
-            onChange={(event) => setSearch(event.target.value)}
-            placeholder="Search modules, descriptions, or right codes..."
-            aria-label="Search modules"
-            className="sm:max-w-md"
-          />
-
-          <div className="flex flex-wrap items-center gap-2">
-            <div className="flex items-center gap-1 rounded-control border border-border bg-surface p-1">
-              {(['all', 'subject', 'capability'] as const).map((kind) => (
-                <button
-                  key={kind}
-                  type="button"
-                  onClick={() => setKindFilter(kind)}
-                  className={`rounded px-2.5 py-1 text-xs font-semibold capitalize transition-colors ${
-                    kindFilter === kind
-                      ? 'bg-primary text-primary-foreground shadow-sm'
-                      : 'text-muted hover:text-foreground'
-                  }`}
-                >
-                  {kind === 'all' ? 'All kinds' : `${kind}s`}
-                </button>
-              ))}
-            </div>
-
-            <div className="flex flex-wrap items-center gap-1 rounded-control border border-border bg-surface p-1">
-              {(['all', 'staff_only', 'student_only', 'both'] as const).map((aud) => (
-                <button
-                  key={aud}
-                  type="button"
-                  onClick={() => setAudienceFilter(aud)}
-                  className={`rounded px-2.5 py-1 text-xs font-semibold transition-colors ${
-                    audienceFilter === aud
-                      ? 'bg-primary text-primary-foreground shadow-sm'
-                      : 'text-muted hover:text-foreground'
-                  }`}
-                >
-                  {aud === 'all' ? 'All audiences' : MODULE_AUDIENCE_POLICY_LABELS[aud]}
-                </button>
-              ))}
-            </div>
+          <div className="rounded-lg border border-border bg-card p-4">
+            <p className="text-xs font-semibold uppercase tracking-wide text-primary">Module</p>
+            <p className="mt-1 text-xs leading-relaxed text-muted">
+              A group of related rights, for example everything to do with Attendance, Tests &amp; Exams, or Roles &amp; Rights.
+            </p>
+          </div>
+          <div className="rounded-lg border border-border bg-card p-4">
+            <p className="text-xs font-semibold uppercase tracking-wide text-primary">Bundle</p>
+            <p className="mt-1 text-xs leading-relaxed text-muted">
+              A ready-made set of rights and modules you can give to an academy in one step, like a plan.
+            </p>
           </div>
         </div>
 
-        {state === 'loading' && <AsyncState state="loading" />}
-        {state === 'forbidden' && (
-          <AsyncState state="forbidden" rightCode="platform.catalog.view" />
-        )}
-        {state === 'notFound' && <AsyncState state="notFound" />}
-        {state === 'error' && (
-          <AsyncState
-            state="error"
-            title="Could not load the rights catalog"
-            description={error}
-            onRetry={() => void load()}
+        <WorkspaceTabs
+          tabs={[
+            { id: 'rights' as const, label: 'Rights', count: catalogRights.length },
+            ...(canViewBundles
+              ? [{ id: 'bundles' as const, label: 'Bundles', count: bundleCount }]
+              : []),
+            { id: 'modules' as const, label: 'Modules', count: modules.length },
+          ]}
+          active={activeTab}
+          onChange={handleTabChange}
+        />
+
+        {activeTab === 'bundles' && canViewBundles ? (
+          <ModuleBundlesPanel
+            canEdit={hasRight(RIGHTS.PLATFORM_CEILINGS_EDIT)}
+            catalogModules={modules}
+            onBundlesChanged={() => void refreshBundleCount()}
           />
-        )}
+        ) : activeTab === 'rights' ? (
+          <div className="space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border bg-card p-3">
+              <div className="flex flex-wrap items-center gap-1.5">
+                <span className="mr-1 text-xs font-semibold text-muted">Role:</span>
+                <button
+                  type="button"
+                  onClick={() => setRightRoleFilter('all')}
+                  className={`rounded-full border px-2.5 py-1 text-xs font-medium transition-colors ${
+                    rightRoleFilter === 'all'
+                      ? 'border-primary bg-primary text-primary-foreground'
+                      : 'border-border bg-surface text-muted hover:text-foreground'
+                  }`}
+                >
+                  All roles
+                </button>
+                {ACTOR_DISPLAY_ORDER.map((role) => (
+                  <button
+                    key={role}
+                    type="button"
+                    onClick={() => setRightRoleFilter(role)}
+                    className={`rounded-full border px-2.5 py-1 text-xs font-medium transition-colors ${
+                      rightRoleFilter === role
+                        ? 'border-primary bg-primary text-primary-foreground'
+                        : 'border-border bg-surface text-muted hover:text-foreground'
+                    }`}
+                  >
+                    {role}
+                  </button>
+                ))}
+              </div>
+
+              {hasActiveRightFilters && (
+                <button
+                  type="button"
+                  onClick={clearRightFilters}
+                  className="text-xs font-semibold text-primary hover:underline"
+                >
+                  Clear all filters
+                </button>
+              )}
+            </div>
+
+            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-12">
+              <div className="relative lg:col-span-4">
+                <Search
+                  size={14}
+                  className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-muted"
+                />
+                <Input
+                  type="search"
+                  value={rightSearch}
+                  onChange={(event) => setRightSearch(event.target.value)}
+                  placeholder="Search rights by name, code, or description..."
+                  aria-label="Search rights"
+                  className="pl-8"
+                />
+              </div>
+
+              <div className="lg:col-span-3">
+                <Select
+                  aria-label="Filter rights by module"
+                  value={rightModuleFilter}
+                  onChange={(e) => setRightModuleFilter(e.target.value)}
+                >
+                  <option value="all">All modules</option>
+                  {rightModuleOptions.map((mod) => (
+                    <option key={mod.code} value={mod.code}>
+                      {mod.label}
+                    </option>
+                  ))}
+                </Select>
+              </div>
+
+              <div className="lg:col-span-2">
+                <Select
+                  aria-label="Filter rights by scope"
+                  value={rightScopeFilter}
+                  onChange={(e) => setRightScopeFilter(e.target.value as RightScopeFilter)}
+                >
+                  <option value="all">All scopes</option>
+                  <option value="tenant">Academy / Tenant</option>
+                  <option value="platform">Platform only (Heftin)</option>
+                </Select>
+              </div>
+
+              <div className="flex items-center justify-end lg:col-span-3">
+                <div className="flex w-full items-center justify-between gap-1 rounded-control border border-border bg-surface p-1 sm:w-auto">
+                  {(
+                    [
+                      { id: 'all', label: 'All', count: rightStatusCounts.all },
+                      { id: 'active', label: 'Active', count: rightStatusCounts.active },
+                      { id: 'inactive', label: 'Inactive', count: rightStatusCounts.inactive },
+                    ] as const
+                  ).map((item) => (
+                    <button
+                      key={item.id}
+                      type="button"
+                      onClick={() => setRightStatusFilter(item.id)}
+                      className={`rounded px-2.5 py-1 text-xs font-semibold transition-colors ${
+                        rightStatusFilter === item.id
+                          ? 'bg-primary text-primary-foreground shadow-sm'
+                          : 'text-muted hover:text-foreground'
+                      }`}
+                    >
+                      {item.label} ({item.count})
+                    </button>
+                  ))}
+                </div>
+              </div>
+            </div>
+
+            {state === 'loading' ? (
+              <AsyncState state="loading" />
+            ) : state === 'forbidden' ? (
+              <AsyncState state="forbidden" rightCode="platform.catalog.view" />
+            ) : state === 'error' ? (
+              <AsyncState
+                state="error"
+                title="Could not load the rights catalog"
+                description={error}
+                onRetry={() => void load()}
+              />
+            ) : filteredRights.length === 0 ? (
+              <AsyncState
+                state="empty"
+                title="No rights match your filters"
+                description="Try clearing the search query or selecting All modules."
+              />
+            ) : (
+              <Card className="space-y-3">
+                <p className="text-xs text-muted">
+                  Showing {filteredRights.length} of {catalogRights.length} right
+                  {catalogRights.length === 1 ? '' : 's'}
+                </p>
+                <Table>
+                  <TableHeader>
+                    <TableRow>
+                      <TableHead>Right</TableHead>
+                      <TableHead>Module</TableHead>
+                      <TableHead>Who it is for</TableHead>
+                      <TableHead>Status</TableHead>
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {filteredRights.map((right) => (
+                      <TableRow key={right.key}>
+                        <TableCell>
+                          <p className="font-medium text-foreground-strong">{right.display_name}</p>
+                          <p className="mt-0.5 font-mono text-[11px] text-primary">{right.code}</p>
+                          {right.description && (
+                            <p className="mt-0.5 max-w-md text-xs text-muted">
+                              {right.description}
+                            </p>
+                          )}
+                        </TableCell>
+                        <TableCell>
+                          <span className="rounded border border-border bg-surface px-2 py-0.5 text-xs font-medium text-foreground">
+                            {right.moduleLabel}
+                          </span>
+                        </TableCell>
+                        <TableCell>
+                          <div className="flex flex-wrap gap-1">
+                            {right.actors.map((actor) => (
+                              <span
+                                key={actor}
+                                className="rounded-full border border-primary/20 bg-primary-soft/25 px-2 py-0.5 text-[11px] font-medium text-primary-dark"
+                              >
+                                {actor}
+                              </span>
+                            ))}
+                          </div>
+                        </TableCell>
+                        <TableCell>
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <StatusPill tone={right.isActive ? 'active' : 'neutral'}>
+                              {right.isActive ? 'Active' : 'Inactive'}
+                            </StatusPill>
+                            {right.isPlatform && (
+                              <span className="rounded-full border border-amber-300 bg-amber-50 px-2 py-0.5 text-[10px] font-semibold text-amber-800">
+                                Heftin only
+                              </span>
+                            )}
+                          </div>
+                        </TableCell>
+                      </TableRow>
+                    ))}
+                  </TableBody>
+                </Table>
+              </Card>
+            )}
+          </div>
+        ) : (
+          <div className="space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border bg-card p-3">
+              <div className="flex flex-wrap items-center gap-1.5">
+                <span className="mr-1 text-xs font-semibold text-muted">Role:</span>
+                <button
+                  type="button"
+                  onClick={() => setModuleRoleFilter('all')}
+                  className={`rounded-full border px-2.5 py-1 text-xs font-medium transition-colors ${
+                    moduleRoleFilter === 'all'
+                      ? 'border-primary bg-primary text-primary-foreground'
+                      : 'border-border bg-surface text-muted hover:text-foreground'
+                  }`}
+                >
+                  All roles
+                </button>
+                {ACTOR_DISPLAY_ORDER.map((role) => (
+                  <button
+                    key={role}
+                    type="button"
+                    onClick={() => setModuleRoleFilter(role)}
+                    className={`rounded-full border px-2.5 py-1 text-xs font-medium transition-colors ${
+                      moduleRoleFilter === role
+                        ? 'border-primary bg-primary text-primary-foreground'
+                        : 'border-border bg-surface text-muted hover:text-foreground'
+                    }`}
+                  >
+                    {role}
+                  </button>
+                ))}
+              </div>
+
+              {hasActiveModuleFilters && (
+                <button
+                  type="button"
+                  onClick={clearModuleFilters}
+                  className="text-xs font-semibold text-primary hover:underline"
+                >
+                  Clear all filters
+                </button>
+              )}
+            </div>
+
+            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-12">
+              <div className="relative lg:col-span-4">
+                <Search
+                  size={14}
+                  className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-muted"
+                />
+                <Input
+                  type="search"
+                  value={search}
+                  onChange={(event) => setSearch(event.target.value)}
+                  placeholder="Search modules, descriptions, or right codes..."
+                  aria-label="Search modules"
+                  className="pl-8"
+                />
+              </div>
+
+              <div className="lg:col-span-2">
+                <Select
+                  aria-label="Filter modules by kind"
+                  value={moduleKindFilter}
+                  onChange={(e) => setModuleKindFilter(e.target.value as ModuleKindFilter)}
+                >
+                  <option value="all">All kinds</option>
+                  <option value="subject">Subjects</option>
+                  <option value="capability">Capabilities</option>
+                </Select>
+              </div>
+
+              <div className="lg:col-span-3">
+                <Select
+                  aria-label="Filter modules by audience"
+                  value={audienceFilter}
+                  onChange={(e) => setAudienceFilter(e.target.value as AudienceFilter)}
+                >
+                  <option value="all">All audiences</option>
+                  <option value="staff_only">{MODULE_AUDIENCE_POLICY_LABELS.staff_only}</option>
+                  <option value="student_only">{MODULE_AUDIENCE_POLICY_LABELS.student_only}</option>
+                  <option value="both">{MODULE_AUDIENCE_POLICY_LABELS.both}</option>
+                </Select>
+              </div>
+
+              <div className="flex items-center justify-end lg:col-span-3">
+                <div className="flex items-center gap-1 rounded-control border border-border bg-surface p-1">
+                  {(['all', 'active', 'inactive'] as const).map((status) => (
+                    <button
+                      key={status}
+                      type="button"
+                      onClick={() => setModuleStatusFilter(status)}
+                      className={`rounded px-2.5 py-1 text-xs font-semibold capitalize transition-colors ${
+                        moduleStatusFilter === status
+                          ? 'bg-primary text-primary-foreground shadow-sm'
+                          : 'text-muted hover:text-foreground'
+                      }`}
+                    >
+                      {status}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            </div>
+
+            {state === 'loading' && <AsyncState state="loading" />}
+            {state === 'forbidden' && (
+              <AsyncState state="forbidden" rightCode="platform.catalog.view" />
+            )}
+            {state === 'notFound' && <AsyncState state="notFound" />}
+            {state === 'error' && (
+              <AsyncState
+                state="error"
+                title="Could not load the rights catalog"
+                description={error}
+                onRetry={() => void load()}
+              />
+            )}
         {state === 'empty' && modules.length === 0 && (
           <AsyncState state="empty" description="No modules are available in the catalog." />
         )}
@@ -528,7 +1058,7 @@ export function CatalogPage() {
           <AsyncState
             state="empty"
             title="No modules match your filters"
-            description="Try clearing your search, bundle, kind, or audience filter."
+            description="Try clearing your search or audience filter."
           />
         )}
 
@@ -614,25 +1144,26 @@ export function CatalogPage() {
                           {canEditCatalog && (
                             <button
                               type="button"
-                              onClick={() => {
-                                setAddRightModal({ moduleCode: module.code, levelCode: level.code })
-                                setRightCode(`${module.code}.`)
-                                setRightLabel('')
-                              }}
+                              onClick={() => openAddRightModal(module.code, level.code)}
                               className="text-xs font-semibold text-primary hover:underline"
                             >
-                              + Add right
+                              Edit permissions
                             </button>
                           )}
                         </div>
                         <div className="mt-2 flex flex-wrap gap-1.5">
                           {level.adds.map((right) => {
                             const spec = RIGHT_SPECIFICATIONS[right.code]
+                            const tipParts = [
+                              right.code,
+                              right.description ?? spec?.description,
+                              right.reason ? `Why: ${right.reason}` : undefined,
+                            ].filter(Boolean)
                             return (
                               <span
                                 key={right.code}
                                 className="inline-flex items-center gap-1.5 rounded-full border border-border bg-card px-2.5 py-1 text-xs text-foreground"
-                                title={spec ? `${spec.code}: ${spec.description}` : right.code}
+                                title={tipParts.join(' \u2014 ')}
                               >
                                 <span>{right.display_name}</span>
                                 <span className="font-mono text-[10px] text-muted">{right.code}</span>
@@ -660,38 +1191,140 @@ export function CatalogPage() {
             })}
           </div>
         )}
+          </div>
+        )}
       </div>
 
       <Dialog
         open={Boolean(addRightModal)}
         onClose={() => setAddRightModal(null)}
-        title="Add editable right"
+        title="Configure permissions"
+        description="Tick what this level can do and leave restricted actions unticked."
+        className="max-w-2xl"
       >
-        <form onSubmit={handleAddRight} className="space-y-4">
-          <FormField label="Right code *" htmlFor="rc-code">
-            <Input
-              id="rc-code"
-              className="font-mono"
-              value={rightCode}
-              onChange={(e) => setRightCode(e.target.value)}
-              placeholder="e.g. tests.export"
-              required
-            />
-          </FormField>
-          <FormField label="Display label *" htmlFor="rc-label">
-            <Input
-              id="rc-label"
-              value={rightLabel}
-              onChange={(e) => setRightLabel(e.target.value)}
-              placeholder="e.g. Export test reports"
-              required
-            />
-          </FormField>
-          <div className="flex justify-end gap-2">
+        <form onSubmit={handleSaveRights} className="space-y-4">
+          <div className="grid gap-4 sm:grid-cols-2">
+            <FormField label="Module" htmlFor="rc-module">
+              <Select
+                id="rc-module"
+                value={addRightModal?.moduleCode ?? ''}
+                onChange={(e) => {
+                  const nextModCode = e.target.value
+                  const nextMod = modules.find((m) => m.code === nextModCode)
+                  const nextLvl = nextMod?.levels?.[0]
+                  setAddRightModal({ moduleCode: nextModCode, levelCode: nextLvl?.code ?? '' })
+                  setSelectedRightCodes((nextLvl?.adds ?? []).map((r) => r.code))
+                }}
+              >
+                {modules.map((mod) => (
+                  <option key={mod.code} value={mod.code}>
+                    {mod.display_name} ({mod.code})
+                  </option>
+                ))}
+              </Select>
+            </FormField>
+
+            <FormField label="Access level" htmlFor="rc-level">
+              <Select
+                id="rc-level"
+                value={activeAddLevel?.code ?? ''}
+                onChange={(e) => {
+                  if (!addRightModal) return
+                  const nextLvl = activeAddLevels.find((l) => l.code === e.target.value)
+                  setAddRightModal({ ...addRightModal, levelCode: e.target.value })
+                  setSelectedRightCodes((nextLvl?.adds ?? []).map((r) => r.code))
+                }}
+              >
+                {activeAddLevels.map((lvl) => (
+                  <option key={lvl.code} value={lvl.code}>
+                    {lvl.display_name} ({lvl.audience})
+                  </option>
+                ))}
+              </Select>
+            </FormField>
+          </div>
+
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-control border border-border bg-surface px-3 py-2 text-xs">
+            <span className="font-medium text-foreground-strong">
+              {selectedRightCodes.length} allowed (can do) ·{' '}
+              {Math.max(0, capabilityOptions.length - selectedRightCodes.length)} not allowed
+            </span>
+            <div className="flex items-center gap-3">
+              <button
+                type="button"
+                onClick={() => setSelectedRightCodes(capabilityOptions.map((opt) => opt.code))}
+                className="font-semibold text-primary hover:underline"
+              >
+                Tick all
+              </button>
+              <button
+                type="button"
+                onClick={() =>
+                  setSelectedRightCodes(
+                    capabilityOptions
+                      .filter((opt) => opt.code.endsWith('.view'))
+                      .map((opt) => opt.code),
+                  )
+                }
+                className="font-semibold text-muted hover:text-foreground hover:underline"
+              >
+                View only
+              </button>
+              <button
+                type="button"
+                onClick={() => setSelectedRightCodes([])}
+                className="font-semibold text-muted hover:text-foreground hover:underline"
+              >
+                Clear all
+              </button>
+            </div>
+          </div>
+
+          <div className="grid max-h-80 gap-2 overflow-y-auto pr-1 sm:grid-cols-2">
+            {capabilityOptions.map((opt) => {
+              const checked = selectedRightCodes.includes(opt.code)
+              return (
+                <label
+                  key={opt.code}
+                  className={`flex cursor-pointer items-start gap-2.5 rounded-control border p-3 transition-colors ${
+                    checked
+                      ? 'border-primary/40 bg-primary-soft/20'
+                      : 'border-border bg-card hover:bg-surface'
+                  }`}
+                >
+                  <Checkbox
+                    checked={checked}
+                    onChange={() => toggleCapability(opt.code)}
+                    className="mt-0.5"
+                  />
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-xs font-semibold text-foreground-strong">
+                        {opt.label}
+                      </span>
+                      <span
+                        className={`shrink-0 rounded-full px-1.5 py-0.5 text-[10px] font-semibold ${
+                          checked
+                            ? 'bg-emerald-100 text-emerald-800'
+                            : 'bg-surface text-muted'
+                        }`}
+                      >
+                        {checked ? 'Can do' : 'Cannot'}
+                      </span>
+                    </div>
+                    <p className="mt-0.5 text-[11px] leading-snug text-muted">{opt.description}</p>
+                    <p className="mt-1 font-mono text-[10px] text-muted">{opt.code}</p>
+                  </div>
+                </label>
+              )
+            })}
+          </div>
+
+          <div className="flex justify-end gap-2 border-t border-border pt-4">
             <Button type="button" variant="outline" onClick={() => setAddRightModal(null)}>
               Cancel
             </Button>
-            <Button type="submit">Add right</Button>
+            <Button type="submit">Save permissions</Button>
           </div>
         </form>
       </Dialog>

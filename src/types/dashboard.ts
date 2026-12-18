@@ -54,12 +54,15 @@ export interface PrelimsQuestion {
 
 export interface PrelimsExam {
   id: string
+  orgId?: string
+  orgName?: string
   title: string
   subject: string
   durationMinutes: number
   marksPerQuestion: number
   negativeMark: number
   scheduledFor: string
+  startAt?: string
   status: 'available' | 'upcoming' | 'completed'
   lastScore?: {
     score: number
@@ -76,6 +79,7 @@ export interface PrelimsExamInput {
   marksPerQuestion: number
   negativeMark: number
   scheduledFor: string
+  startAt?: string
   status: 'available' | 'upcoming'
   questions: PrelimsQuestion[]
 }

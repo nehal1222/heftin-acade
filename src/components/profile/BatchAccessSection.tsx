@@ -21,6 +21,7 @@ import { useAuth } from '@/contexts/useAuth'
 import { ACADEMY_ROUTES } from '@/lib/academy-routes'
 import { ROUTES } from '@/lib/constants'
 import { academyWorkspaceService } from '@/services/academy-workspace.service'
+import { getAttendanceRateTone } from '@/services/attendance.service'
 import {
   batchAccessService,
   type BatchAccessEntry,
@@ -701,9 +702,16 @@ export function BatchAccessSection({
                                 <p className="truncate text-[11px] text-muted">{student.email}</p>
                               </div>
                               <div className="flex items-center gap-2">
-                                <span className="text-[11px] font-medium text-muted">
-                                  {att.totalSessions > 0 ? `${att.attendanceRate}% att.` : 'No att.'}
-                                </span>
+                                {(() => {
+                                  const tone = getAttendanceRateTone(att.attendanceRate, att.totalSessions)
+                                  return (
+                                    <span
+                                      className={`inline-flex rounded-full border px-2 py-0.5 text-[11px] font-semibold tabular-nums ${tone.badgeClass}`}
+                                    >
+                                      {att.totalSessions > 0 ? `${att.attendanceRate}% att.` : 'No att.'}
+                                    </span>
+                                  )
+                                })()}
                                 {(mode === 'org_admin' || mode === 'faculty') && (
                                   <button
                                     type="button"

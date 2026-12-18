@@ -71,6 +71,14 @@ export type CeilingOut = {
   modules: string[]
 }
 
+export type ApplyBundleMode = 'replace' | 'merge'
+
+export type ApplyBundleIn = {
+  bundle_id: string
+  expected_revision: number
+  mode: ApplyBundleMode
+}
+
 export const ORG_SLUG_REGEX = /^[a-z0-9]+(?:-[a-z0-9]+)*$/
 
 export function isValidOrgSlug(slug: string): boolean {

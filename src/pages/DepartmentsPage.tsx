@@ -1,6 +1,6 @@
 
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { Plus, Search, RefreshCw, Pencil, Power, Trash2 } from 'lucide-react'
+import { Plus, Search, Pencil, Power, Trash2 } from 'lucide-react'
 
 import { AppLayout } from '@/layouts/AppLayout'
 import { Button } from '@/components/ui/Button'
@@ -266,20 +266,6 @@ export function DepartmentsPage() {
           </div>
 
           <div className="flex items-center gap-2">
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={() => void loadDepartments()}
-              disabled={isLoading}
-              title="Refresh departments"
-              className="h-9 w-9 p-0"
-            >
-              <RefreshCw
-                size={14}
-                className={isLoading ? 'animate-spin' : ''}
-              />
-            </Button>
-
             {canCreate && (
               <Button
                 variant="primary"
