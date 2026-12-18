@@ -143,13 +143,13 @@ export function OrganizationAccessPage() {
           : prev,
       )
       setNotice(
-        `Applied bundle "${bundle.name}" (${bundleMode}) to organization modules (v${updated.revision}).`,
+        `Applied bundle "${bundle.name}" (${bundleMode}) to organization modules.`,
       )
     } catch (err) {
       if (isRevisionConflictError(err)) {
         setHasConflict(true)
         setActionError(
-          'Another admin updated these modules (409 revision_conflict). Reload latest version before applying a bundle.',
+          'Another admin updated these modules (409 conflict). Reload latest data before applying a bundle.',
         )
       } else {
         setActionError(getErrorMessage(err, 'Failed to apply module bundle.'))
@@ -208,12 +208,12 @@ export function OrganizationAccessPage() {
             }
           : prev,
       )
-      setNotice(`Enabled modules updated to version v${updated.revision}.`)
+      setNotice('Enabled modules updated.')
     } catch (err) {
       if (isRevisionConflictError(err)) {
         setHasConflict(true)
         setActionError(
-          'Another admin updated these modules (409 revision_conflict). Reload latest version before saving.',
+          'Another admin updated these modules (409 conflict). Reload latest data before saving.',
         )
       } else {
         setActionError(getErrorMessage(err, 'Failed to save organization modules.'))
@@ -279,7 +279,6 @@ export function OrganizationAccessPage() {
               : `Manage enabled modules, users, and roles for ${displayName}.`
           }
           meta={[
-            { label: 'Module Version', value: `v${ceiling?.revision ?? org?.ceiling_revision ?? 1}` },
             { label: 'Modules Enabled', value: selectedCodes.length },
             { label: 'Org Type', value: org?.org_type ?? '—' },
           ]}
@@ -437,7 +436,7 @@ export function OrganizationAccessPage() {
                       <Shield size={16} className="text-primary" />
                       <div>
                         <h2 className="text-base font-semibold text-foreground-strong">
-                          Module Access (v{ceiling?.revision ?? 1})
+                          Module Access
                         </h2>
                         <p className="text-xs text-muted">
                           Controls which subjects and capabilities this organization can assign to roles and custom modules.

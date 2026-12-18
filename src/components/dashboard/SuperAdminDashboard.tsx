@@ -475,7 +475,6 @@ export function SuperAdminDashboard() {
                   <TableRow>
                     <TableHead>Organization</TableHead>
                     <TableHead>Type</TableHead>
-                    <TableHead>Version</TableHead>
                     <TableHead>Status</TableHead>
                     {canManageOrgAccess && <TableHead className="text-right">Actions</TableHead>}
                   </TableRow>
@@ -488,7 +487,6 @@ export function SuperAdminDashboard() {
                         <p className="font-mono text-xs text-muted">{org.slug}</p>
                       </TableCell>
                       <TableCell className="capitalize">{org.org_type}</TableCell>
-                      <TableCell className="font-mono text-xs">v{org.ceiling_revision}</TableCell>
                       <TableCell>
                         <StatusPill tone={org.is_active ? 'active' : 'neutral'}>
                           {org.is_active ? 'Active' : 'Inactive'}

@@ -416,7 +416,7 @@ export function PlatformPage() {
       )
       setDrawerOrg(null)
       setActionSuccess(
-        `Ceiling updated for ${drawerOrg.name} (revision v${resolvedRevision}).`,
+        `Module access updated for ${drawerOrg.name}.`,
       )
     } catch (err) {
       if (isRevisionConflictError(err)) {
@@ -629,7 +629,6 @@ export function PlatformPage() {
                   <TableHead>Organization</TableHead>
                   <TableHead>Slug</TableHead>
                   <TableHead>Type</TableHead>
-                  <TableHead>Ceiling Revision</TableHead>
                   <TableHead>Status</TableHead>
                   <TableHead className="text-right">Actions</TableHead>
                 </TableRow>
@@ -651,11 +650,6 @@ export function PlatformPage() {
                     <TableCell>
                       <span className="inline-flex items-center rounded-full border border-border bg-surface px-2.5 py-0.5 text-xs font-semibold capitalize text-foreground">
                         {org.org_type}
-                      </span>
-                    </TableCell>
-                    <TableCell>
-                      <span className="font-mono text-xs text-foreground">
-                        v{org.ceiling_revision}
                       </span>
                     </TableCell>
                     <TableCell>
@@ -1076,9 +1070,6 @@ export function PlatformPage() {
                 >
                   Module Access: {drawerOrg.name}
                 </h2>
-                <p className="mt-0.5 text-xs text-muted">
-                  Current version: <span className="font-mono">v{ceilingData?.revision ?? drawerOrg.ceiling_revision}</span>
-                </p>
               </div>
               <button
                 type="button"
