@@ -34,7 +34,19 @@ import { buildRoleModulesPayload } from '../src/lib/role-payload.ts'
 import { getBlockedView } from '../src/lib/route-access.ts'
 import { shouldResync } from '../src/lib/session-resync.ts'
 import { getSidebarGroups, getVisibleNavItems } from '../src/navigation/navigation-items.ts'
-import { getAttendanceRateTone } from '../src/services/attendance.service.ts'
+import {
+  buildAttendanceMarkPayload,
+  computeD80Counts,
+  getAttendanceRateTone,
+  normalizeAttendanceStudentOut,
+} from '../src/services/attendance.service.ts'
+import {
+  buildOpenApiPyqQueryParams,
+  normalizeAttemptOut,
+  normalizeLearningTest,
+} from '../src/services/learning.service.ts'
+import { normalizeMyClass } from '../src/services/me.service.ts'
+import { resolveServerOrigin } from '../src/services/ops.service.ts'
 import {
   buildAuditQueryParams,
   isSuperAdminAuditEntry,
@@ -868,6 +880,113 @@ async function runAsyncTests() {
   assert.equal(normalizedGroup.title, 'Parliamentary Privileges')
   passed += 1
   console.log('PASS  Question Bank OpenAPI group, import/topic helpers & SubjectBrief normalization')
+
+  // 22. Attendance OpenAPI payload builder, D80 formula & roster normalization
+  const markPayload = buildAttendanceMarkPayload({
+    session_label: 'Morning GS Session',
+    entries: [
+      { student_id: 'usr-1', status: 'present' },
+      { student_id: 'usr-2', status: 'excused' },
+    ],
+  })
+  assert.equal(markPayload.session, 'Morning GS Session')
+  assert.deepEqual(markPayload.records, [
+    { user_id: 'usr-1', status: 'present' },
+    { user_id: 'usr-2', status: 'excused' },
+  ])
+
+  const d80 = computeD80Counts([
+    { status: 'present' },
+    { status: 'present' },
+    { status: 'late' },
+    { status: 'absent' },
+    { status: 'excused' },
+  ])
+  assert.equal(d80.held, 5)
+  assert.equal(d80.excused, 1)
+  assert.equal(d80.percentage, 75)
+  assert.equal(d80.below_threshold, false)
+
+  const studentRosterRow = normalizeAttendanceStudentOut({
+    user_id: 'usr-9',
+    display_name: 'Meera Nair',
+    employee_id: null,
+    status: 'excused',
+    marked_at: '2026-12-22T06:00:00Z',
+    record_id: 'rec-9',
+  })
+  assert.ok(studentRosterRow)
+  assert.equal(studentRosterRow.record_id, 'rec-9')
+  assert.equal(studentRosterRow.status, 'excused')
+  passed += 1
+  console.log('PASS  Attendance OpenAPI mark payload, D80 counts & student roster normalization')
+
+  // 23. Learning tests, attempt normalization & PYQ OpenAPI query params
+  const lTest = normalizeLearningTest({
+    test_id: 'tst-101',
+    version: 2,
+    title: 'CSAT Mock 02',
+    kind: 'mock',
+    subject_code: 'csat',
+    opens_at: '2026-12-22T08:00:00Z',
+    closes_at: '2026-12-25T08:00:00Z',
+    last_start_at: '2026-12-25T07:00:00Z',
+    status: 'published',
+    duration_minutes: 120,
+    proctoring_level: 'standard',
+    attempt_status: null,
+    results_released: false,
+  })
+  assert.ok(lTest)
+  assert.equal(lTest.version, 2)
+  assert.equal(lTest.kind, 'mock')
+
+  const attempt = normalizeAttemptOut({
+    attempt_id: 'att-500',
+    attempt_no: 1,
+    status: 'in_progress',
+    started_at: '2026-12-22T08:00:00Z',
+    deadline_at: '2026-12-22T10:00:00Z',
+    submitted_at: null,
+    server_time: '2026-12-22T08:00:01Z',
+    proctoring: { level: 'none', snapshot_interval_seconds: null, camera_warnings: 0, warnings_allowed: 0, paused: false },
+    sections: [{ order_index: 0, title: 'GS I', kind: 'mcq', subject_code: 'gs', questions: [] }],
+    answers: {},
+  })
+  assert.ok(attempt)
+  assert.equal(attempt.attempt_id, 'att-500')
+  assert.equal(attempt.sections.length, 1)
+
+  const pyqQuery = buildOpenApiPyqQueryParams({
+    pyq_exam: 'UPSC Prelims',
+    pyq_year: 2024,
+    page: 2,
+    page_size: 10,
+  })
+  assert.deepEqual(pyqQuery, { exam: 'UPSC Prelims', year: 2024, skip: 10, limit: 10 })
+  passed += 1
+  console.log('PASS  Learning tests, attempt start normalization & OpenAPI PYQ query params')
+
+  // 24. Me classes normalizer & Ops root origin resolution
+  const myCls = normalizeMyClass({
+    id: 'batch-1',
+    name: 'Prelims 2026 A',
+    department: 'General Studies',
+    subjects: ['Polity', 'Economy'],
+    teachers: ['Dr. Rao'],
+    student_count: 42,
+    attendance_percent_30d: 88.5,
+  })
+  assert.ok(myCls)
+  assert.equal(myCls.student_count, 42)
+  assert.equal(myCls.attendance_percent_30d, 88.5)
+  assert.equal(
+    resolveServerOrigin('https://heftin-academy-staging.duckdns.org/api/v1'),
+    'https://heftin-academy-staging.duckdns.org',
+  )
+  assert.equal(resolveServerOrigin(''), '')
+  passed += 1
+  console.log('PASS  Me /classes normalization & Ops /health /ready origin resolution')
 }
 
 await runAsyncTests()

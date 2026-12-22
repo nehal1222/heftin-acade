@@ -464,7 +464,7 @@ export function BatchAttendanceModal({
               </Button>
             </div>
           </div>
-        ) : (
+        ) : tab === 'history' ? (
           <div className="space-y-3">
             {history.length === 0 ? (
               <p className="py-8 text-center text-sm text-muted">

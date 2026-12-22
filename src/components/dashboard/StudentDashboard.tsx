@@ -644,7 +644,7 @@ export function StudentDashboard() {
             </div>
           )}
 
-          {tab === 'mains' && canTakePrelims && <MainsExamWorkspace />}
+          {tab === 'mains' && canTakePrelims && <MainsExamWorkspace canManage={false} />}
 
           {tab === 'batches' && !isIndividual && (
             <Card className="space-y-4">
