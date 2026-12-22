@@ -2,7 +2,7 @@ import type { ModuleOut } from '@/types/catalog'
 
 export type BankQuestionType = 'prelims_mcq' | 'mains_descriptive'
 export type BankDifficulty = 'easy' | 'medium' | 'hard'
-export type AttendanceStatus = 'present' | 'absent' | 'late'
+export type AttendanceStatus = 'present' | 'absent' | 'late' | 'excused'
 
 export interface BankQuestion {
   id: string
@@ -838,6 +838,19 @@ export const academyWorkspaceService = {
     const next = [...added, ...retained]
     write(KEYS.ATTENDANCE, next)
     return next
+  },
+
+  correctAttendanceRecord(id: string, status: AttendanceStatus): AttendanceRecord | null {
+    const existing = read<AttendanceRecord[]>(KEYS.ATTENDANCE, DEFAULT_ATTENDANCE)
+    let updatedRecord: AttendanceRecord | null = null
+    const now = new Date().toISOString()
+    const next = existing.map((r) => {
+      if (r.id !== id) return r
+      updatedRecord = { ...r, status, updatedAt: now }
+      return updatedRecord
+    })
+    if (updatedRecord) write(KEYS.ATTENDANCE, next)
+    return updatedRecord
   },
 
   deleteAttendanceRecord(id: string): AttendanceRecord[] {

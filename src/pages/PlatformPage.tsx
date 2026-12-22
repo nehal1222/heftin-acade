@@ -66,7 +66,7 @@ const UNTICK_WARNING_MESSAGE =
   'Unticking will remove this module from every role and custom module built on it.'
 
 const REVISION_CONFLICT_MESSAGE =
-  'Another admin updated this ceiling (409 revision_conflict). Reload the latest revision before saving.'
+  'Another admin updated these modules (409 conflict). Reload the latest data before saving.'
 
 export function PlatformPage() {
   const { access, hasAllRights, hasRight } = useAuth()
@@ -346,7 +346,7 @@ export function PlatformPage() {
         ),
       )
       setActionSuccess(
-        `Applied bundle "${bundle.name}" (${bundleApplyMode}) to ${drawerOrg.name} (v${resolvedRevision}).`,
+        `Applied bundle "${bundle.name}" (${bundleApplyMode}) to ${drawerOrg.name}.`,
       )
     } catch (err) {
       if (isRevisionConflictError(err)) {
@@ -637,12 +637,9 @@ export function PlatformPage() {
                 {filteredOrgs.map((org) => (
                   <TableRow key={org.id}>
                     <TableCell>
-                      <div>
-                        <p className="text-sm font-semibold text-foreground">
-                          {org.name}
-                        </p>
-                        <p className="font-mono text-xs text-muted">{org.id}</p>
-                      </div>
+                      <p className="text-sm font-semibold text-foreground">
+                        {org.name}
+                      </p>
                     </TableCell>
                     <TableCell>
                       <span className="font-mono text-xs text-muted">{org.slug}</span>
@@ -1109,7 +1106,7 @@ export function PlatformPage() {
                       disabled={ceilingLoading || ceilingSaving}
                     >
                       <RefreshCw size={14} className={ceilingLoading ? 'animate-spin' : ''} />
-                      Reload Latest Revision
+                      Reload Latest Data
                     </Button>
                   )}
                 </div>
@@ -1190,12 +1187,9 @@ export function PlatformPage() {
                               key={mod.code}
                               className="flex cursor-pointer items-center justify-between px-3.5 py-2.5 hover:bg-card"
                             >
-                              <div>
-                                <p className="text-sm font-medium text-foreground">
-                                  {mod.displayName}
-                                </p>
-                                <p className="font-mono text-[11px] text-muted">{mod.code}</p>
-                              </div>
+                              <span className="text-sm font-medium text-foreground">
+                                {mod.displayName}
+                              </span>
                               <input
                                 type="checkbox"
                                 checked={checked}
@@ -1228,12 +1222,9 @@ export function PlatformPage() {
                               key={mod.code}
                               className="flex cursor-pointer items-center justify-between px-3.5 py-2.5 hover:bg-card"
                             >
-                              <div>
-                                <p className="text-sm font-medium text-foreground">
-                                  {mod.displayName}
-                                </p>
-                                <p className="font-mono text-[11px] text-muted">{mod.code}</p>
-                              </div>
+                              <span className="text-sm font-medium text-foreground">
+                                {mod.displayName}
+                              </span>
                               <input
                                 type="checkbox"
                                 checked={checked}

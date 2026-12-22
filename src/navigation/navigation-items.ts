@@ -152,9 +152,6 @@ export function getSidebarGroups(
     ]
 
     const operationsItems: NavItem[] = [
-      ...(hasAny([RIGHTS.TESTS_PUBLISH, RIGHTS.MATERIAL_EDIT])
-        ? [{ label: 'Question Bank', to: ACADEMY_ROUTES.QUESTION_BANK, icon: HelpCircle }]
-        : []),
       ...(hasAny([RIGHTS.PLATFORM_CEILINGS_EDIT, RIGHTS.PLATFORM_MODULE_REQUESTS_REVIEW])
         ? [{ label: 'Module Requests', to: ACADEMY_ROUTES.MODULE_REQUESTS, icon: FileCheck2 }]
         : []),
@@ -207,7 +204,13 @@ export function getSidebarGroups(
           ...(has(RIGHTS.TESTS_VIEW)
             ? [{ label: 'Exam Operations', to: ACADEMY_ROUTES.EXAMS, icon: ClipboardList }]
             : []),
-          ...(hasAny([RIGHTS.TESTS_PUBLISH, RIGHTS.MATERIAL_EDIT])
+          ...(hasAny([
+            RIGHTS.TESTS_PUBLISH,
+            RIGHTS.MATERIAL_EDIT,
+            RIGHTS.TESTS_SCHEDULE,
+            RIGHTS.TESTS_VIEW,
+            RIGHTS.MATERIAL_VIEW,
+          ])
             ? [{ label: 'Question Bank', to: ACADEMY_ROUTES.QUESTION_BANK, icon: HelpCircle }]
             : []),
           ...adminItems.filter((i) =>

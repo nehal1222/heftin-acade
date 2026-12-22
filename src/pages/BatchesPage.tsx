@@ -1,6 +1,6 @@
 
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { CalendarCheck2, Plus, Search, Pencil, Trash2, Users } from 'lucide-react'
+import { CalendarCheck2, Download, Plus, Search, Pencil, Trash2, Users } from 'lucide-react'
 
 import { AppLayout } from '@/layouts/AppLayout'
 import { Button } from '@/components/ui/Button'
@@ -13,7 +13,12 @@ import { useAuth } from '@/contexts/useAuth'
 import { RIGHTS } from '@/lib/rights'
 
 import { academyWorkspaceService } from '@/services/academy-workspace.service'
-import { getAttendanceRateTone } from '@/services/attendance.service'
+import {
+  attendanceService,
+  getAttendanceRateTone,
+  triggerBlobDownload,
+} from '@/services/attendance.service'
+import type { ClassAttendanceSummary } from '@/types/attendance'
 import { batchService } from '@/services/batch.service'
 import type { Batch } from '@/services/batch.service'
 import { departmentService } from '@/services/department.service'
@@ -72,6 +77,7 @@ export function BatchesPage() {
   const [attendanceBatch, setAttendanceBatch] = useState<Batch | null>(null)
   const [rosterBatch, setRosterBatch] = useState<Batch | null>(null)
   const [rosterStudents, setRosterStudents] = useState<UserSummary[]>([])
+  const [rosterClassSummary, setRosterClassSummary] = useState<ClassAttendanceSummary | null>(null)
   const [rosterLoading, setRosterLoading] = useState(false)
 
   const loadData = useCallback(async () => {
@@ -252,17 +258,25 @@ export function BatchesPage() {
 
   async function handleOpenRoster(batch: Batch) {
     setRosterBatch(batch)
+    setRosterClassSummary(null)
     setRosterLoading(true)
     try {
-      const users = await userService.listUsers()
+      const [users, summary] = await Promise.all([
+        userService.listUsers().catch(() => [] as UserSummary[]),
+        attendanceService
+          .getClassSummary({ batch_id: batch.id }, { batchName: batch.name })
+          .catch(() => null),
+      ])
       const learners = users.filter(
         (u) =>
           u.status === 'active' &&
           (!u.role || u.role.name === 'student' || u.role.name === 'individual'),
       )
       setRosterStudents(learners)
+      setRosterClassSummary(summary)
     } catch {
       setRosterStudents([])
+      setRosterClassSummary(null)
     } finally {
       setRosterLoading(false)
     }
@@ -729,11 +743,22 @@ export function BatchesPage() {
             </p>
             <div className="divide-y divide-border rounded-md border border-border">
               {rosterStudents.map((student) => {
-                const summary = academyWorkspaceService.getStudentAttendanceSummary({
+                const liveRow = rosterClassSummary?.items.find(
+                  (row) => row.user_id === student.id || row.display_name === student.display_name,
+                )
+                const localSummary = academyWorkspaceService.getStudentAttendanceSummary({
                   studentId: student.id,
                   studentEmail: student.email,
                 })
-                const tone = getAttendanceRateTone(summary.attendanceRate, summary.totalSessions)
+                const totalSessions = liveRow ? liveRow.held : localSummary.totalSessions
+                const attendanceRate =
+                  liveRow && liveRow.percentage !== null
+                    ? Math.round(liveRow.percentage)
+                    : localSummary.attendanceRate
+                const presentCount = liveRow ? liveRow.present : localSummary.present
+                const lateCount = liveRow ? liveRow.late : localSummary.late
+                const absentCount = liveRow ? liveRow.absent : localSummary.absent
+                const tone = getAttendanceRateTone(attendanceRate, totalSessions)
                 return (
                   <div key={student.id} className="flex items-center justify-between gap-3 px-3.5 py-2.5">
                     <div>
@@ -746,20 +771,40 @@ export function BatchesPage() {
                       <span
                         className={`inline-flex rounded-full border px-2 py-0.5 text-xs font-semibold tabular-nums ${tone.badgeClass}`}
                       >
-                        {summary.totalSessions > 0 ? `${summary.attendanceRate}%` : '—'}
+                        {totalSessions > 0 ? `${attendanceRate}%` : '—'}
                       </span>
                       <p className="mt-0.5 text-[11px] text-muted">
-                        {summary.present}P · {summary.late}L · {summary.absent}A
+                        {presentCount}P · {lateCount}L · {absentCount}A
                       </p>
                     </div>
                   </div>
                 )
               })}
             </div>
-            <div className="flex justify-end gap-2 pt-2">
+            <div className="flex flex-wrap justify-end gap-2 pt-2">
               <Button type="button" variant="outline" size="sm" onClick={() => setRosterBatch(null)}>
                 Close
               </Button>
+              {rosterBatch && (
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={async () => {
+                    try {
+                      const { blob, filename } = await attendanceService.exportAttendance({
+                        batch_id: rosterBatch.id,
+                      })
+                      triggerBlobDownload(blob, filename)
+                    } catch {
+                      // ignore download failure
+                    }
+                  }}
+                >
+                  <Download size={14} className="mr-1.5" />
+                  Export CSV
+                </Button>
+              )}
               {canMarkAttendance && rosterBatch && (
                 <Button
                   type="button"

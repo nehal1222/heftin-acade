@@ -64,6 +64,12 @@ export function OrgAdminDashboard() {
   const canEditBatch = hasRight(RIGHTS.BATCHES_EDIT)
   const canDeleteBatch = hasRight(RIGHTS.BATCHES_DELETE) || access.org_admin
   const canViewCustomModules = hasRight(RIGHTS.CUSTOM_MODULES_VIEW)
+  const canAccessQuestionBank =
+    hasRight(RIGHTS.TESTS_PUBLISH) ||
+    hasRight(RIGHTS.MATERIAL_EDIT) ||
+    hasRight(RIGHTS.TESTS_SCHEDULE) ||
+    hasRight(RIGHTS.TESTS_VIEW) ||
+    hasRight(RIGHTS.MATERIAL_VIEW)
   const canRequestModules = hasRight(RIGHTS.MODULE_REQUESTS_CREATE) || access.org_admin
   const canCreateExtraAdmin =
     access.org_admin &&
@@ -607,6 +613,13 @@ export function OrgAdminDashboard() {
                       label="Batches"
                       description="Manage active cohorts and department assignments"
                       to={ROUTES.BATCHES}
+                    />
+                  )}
+                  {canAccessQuestionBank && (
+                    <QuickLinkRow
+                      label="Question Bank"
+                      description="Create, edit, tag PYQs, and manage answer keys for your organization"
+                      to={ACADEMY_ROUTES.QUESTION_BANK}
                     />
                   )}
                   {canRequestModules && (

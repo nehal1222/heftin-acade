@@ -58,7 +58,7 @@ api.interceptors.request.use((config) => {
 
   const accessToken = getAccessToken()
 
-  if (accessToken) {
+  if (accessToken && !config.headers.Authorization) {
     config.headers.Authorization = `Bearer ${accessToken}`
   }
 

@@ -100,17 +100,12 @@ export function OrgAdminPage() {
             <p className="text-eyebrow font-bold uppercase tracking-wider text-primary">
               Organization workspace
             </p>
-            {ceiling && (
-              <span className="rounded-full bg-primary-soft px-2.5 py-0.5 text-caption font-semibold text-primary-dark">
-                Ceiling revision {ceiling.revision}
-              </span>
-            )}
           </div>
           <h1 className="mt-2 font-display text-display font-light tracking-tight text-foreground-strong">
             {orgTitle}
           </h1>
           <p className="mt-3 max-w-3xl text-body text-muted">
-            Manage roles, rights, users, departments, and batches within the organization ceiling defined by the platform.
+            Manage roles, rights, users, departments, and batches within the modules enabled for your organization.
           </p>
         </header>
 

@@ -21,7 +21,6 @@ type QuestionBankPickerProps = {
 export function QuestionBankPicker({
   questionType,
   orgId,
-  isSuperAdmin = false,
   existingPrompts = [],
   onAddQuestions,
 }: QuestionBankPickerProps) {
@@ -29,7 +28,6 @@ export function QuestionBankPicker({
   const [search, setSearch] = useState('')
   const [subjectFilter, setSubjectFilter] = useState('all')
   const [difficultyFilter, setDifficultyFilter] = useState<'all' | BankDifficulty>('all')
-  const [includeAllOrgs, setIncludeAllOrgs] = useState(false)
   const [selectedIds, setSelectedIds] = useState<string[]>([])
 
   const orgScopedCount = useMemo(
@@ -41,11 +39,10 @@ export function QuestionBankPicker({
   )
 
   const pool = useMemo(() => {
-    const scope = isSuperAdmin && includeAllOrgs ? 'all' : orgId
     return academyWorkspaceService
-      .listQuestions(scope)
+      .listQuestions(orgId)
       .filter((q) => q.type === questionType)
-  }, [isSuperAdmin, includeAllOrgs, orgId, questionType])
+  }, [orgId, questionType])
 
   const subjects = useMemo(
     () => Array.from(new Set(pool.map((q) => q.subject.trim()).filter(Boolean))),
@@ -154,21 +151,6 @@ export function QuestionBankPicker({
             </Select>
           </div>
 
-          {isSuperAdmin && (
-            <label className="inline-flex cursor-pointer items-center gap-2 text-xs text-muted">
-              <input
-                type="checkbox"
-                checked={includeAllOrgs}
-                onChange={(e) => {
-                  setIncludeAllOrgs(e.target.checked)
-                  setSelectedIds([])
-                }}
-                className="accent-primary"
-              />
-              <span>Include questions from all organisations</span>
-            </label>
-          )}
-
           {filtered.length === 0 ? (
             <div className="rounded-md border border-dashed border-border bg-card px-4 py-5 text-center text-xs text-muted">
               {pool.length === 0
@@ -209,9 +191,6 @@ export function QuestionBankPicker({
                             <span className="rounded bg-amber-100 px-1.5 py-0.5 font-medium text-amber-800">
                               PYQ{item.pyqYear ? ` ${item.pyqYear}` : ''}
                             </span>
-                          )}
-                          {isSuperAdmin && includeAllOrgs && item.orgName && (
-                            <span className="text-muted">{'\u00b7'} {item.orgName}</span>
                           )}
                           {alreadyAdded && (
                             <span className="inline-flex items-center gap-0.5 rounded bg-emerald-100 px-1.5 py-0.5 font-medium text-emerald-800">

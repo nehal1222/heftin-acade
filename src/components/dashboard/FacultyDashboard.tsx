@@ -54,6 +54,7 @@ import { getCeilingTier, RIGHTS } from '@/lib/rights'
 import { type BankQuestion } from '@/services/academy-workspace.service'
 import { dashboardService } from '@/services/dashboard.service'
 import { formatFileSize, isPdfFile, materialService } from '@/services/material.service'
+import { meService, type MyClass } from '@/services/me.service'
 import type {
   FacultyOverviewData,
   MainsDifficulty,
@@ -94,6 +95,7 @@ const canViewMaterials = hasRight(RIGHTS.MATERIAL_VIEW) || canPublishTests
 
   const [tab, setTab] = useState<FacultyTab>('mains')
   const [data, setData] = useState<FacultyOverviewData | null>(null)
+  const [myClasses, setMyClasses] = useState<MyClass[]>([])
   const [prelimsExams, setPrelimsExams] = useState<PrelimsExam[]>(() =>
     dashboardService.getPrelimsExams(examOrgFilter),
   )
@@ -160,11 +162,20 @@ const canViewMaterials = hasRight(RIGHTS.MATERIAL_VIEW) || canPublishTests
     setState('loading')
     setError(null)
     try {
-      const [overview, loadedMaterials] = await Promise.all([
+      const [overview, loadedMaterials, classList] = await Promise.all([
         dashboardService.loadFacultyOverview(rights),
         materialService.listMaterials().catch(() => dashboardService.getStudyMaterials()),
+        meService
+          .getMyClasses({
+            userId: user?.id,
+            email: user?.email,
+            orgId: tenantOrgId,
+            orgName: tenantOrgName,
+          })
+          .catch(() => ({ total: 0, items: [] as MyClass[] })),
       ])
       setData(overview)
+      setMyClasses(classList.items)
       setPrelimsExams(dashboardService.getPrelimsExams(examOrgFilter))
       setMaterials(loadedMaterials)
       setState('ready')
@@ -907,7 +918,25 @@ const canViewMaterials = hasRight(RIGHTS.MATERIAL_VIEW) || canPublishTests
                   </Link>
                 }
               />
-              {activeBatches.length === 0 ? (
+              {myClasses.length > 0 ? (
+                <div className="divide-y divide-border">
+                  {myClasses.map((cls) => (
+                    <div key={cls.id} className="flex flex-wrap items-center justify-between gap-2 py-2.5">
+                      <div>
+                        <p className="text-sm font-medium text-foreground-strong">{cls.name}</p>
+                        <p className="text-xs text-muted">
+                          {cls.department || 'General'}
+                          {cls.student_count !== null ? ` · ${cls.student_count} learners` : ''}
+                          {cls.attendance_percent_30d !== null
+                            ? ` · 30d avg attendance ${cls.attendance_percent_30d}%`
+                            : ''}
+                        </p>
+                      </div>
+                      <StatusPill tone="active">Active</StatusPill>
+                    </div>
+                  ))}
+                </div>
+              ) : activeBatches.length === 0 ? (
                 <p className="py-4 text-xs text-muted">No active batches loaded.</p>
               ) : (
                 <div className="divide-y divide-border">

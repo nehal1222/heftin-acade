@@ -160,6 +160,9 @@ export function ModuleRequestsPage() {
     return modules.filter((m) => m.is_active)
   }, [modules, isSuperAdmin])
 
+  const resolveModuleLabel = (code: string) =>
+    modules.find((m) => m.code === code)?.display_name ?? code
+
   function toggleModuleSelection(code: string) {
     setSelectedModuleCodes((prev) =>
       prev.includes(code) ? prev.filter((item) => item !== code) : [...prev, code],
@@ -371,9 +374,6 @@ export function ModuleRequestsPage() {
                       <span className="text-xs font-semibold text-foreground-strong">
                         {example.title}
                       </span>
-                      <span className="rounded bg-surface px-1.5 py-0.5 font-mono text-[10px] text-primary">
-                        {example.moduleCode}
-                      </span>
                     </div>
                     <p className="mt-1 line-clamp-2 text-[11px] text-muted">{example.reason}</p>
                   </button>
@@ -491,17 +491,11 @@ export function ModuleRequestsPage() {
                             </p>
                           </TableCell>
                           <TableCell>
-                            <p className="text-sm font-medium text-foreground">{req.moduleName}</p>
-                            <div className="mt-1 flex flex-wrap gap-1">
-                              {req.modules.map((code) => (
-                                <span
-                                  key={code}
-                                  className="rounded border border-border bg-surface px-1.5 py-0.5 font-mono text-[10px] text-muted"
-                                >
-                                  {code}
-                                </span>
-                              ))}
-                            </div>
+                            <p className="text-sm font-medium text-foreground">
+                              {req.modules.length > 1
+                                ? req.modules.map(resolveModuleLabel).join(', ')
+                                : req.moduleName || resolveModuleLabel(req.modules[0] ?? '')}
+                            </p>
                           </TableCell>
                           <TableCell className="max-w-sm text-xs text-muted">
                             <p>{req.reason || '—'}</p>
@@ -615,9 +609,9 @@ export function ModuleRequestsPage() {
                     {selectedModuleCodes.map((code) => (
                       <span
                         key={code}
-                        className="rounded-full border border-primary/25 bg-primary-soft/30 px-2 py-0.5 font-mono text-[10px] font-semibold text-primary"
+                        className="rounded-full border border-primary/25 bg-primary-soft/30 px-2.5 py-0.5 text-[11px] font-semibold text-primary"
                       >
-                        {code}
+                        {resolveModuleLabel(code)}
                       </span>
                     ))}
                   </div>
@@ -762,9 +756,9 @@ export function ModuleRequestsPage() {
                   {detailRequest.modules.map((code) => (
                     <span
                       key={code}
-                      className="rounded border border-border bg-card px-2 py-0.5 font-mono text-xs text-foreground"
+                      className="rounded border border-border bg-card px-2.5 py-0.5 text-xs font-medium text-foreground"
                     >
-                      {code}
+                      {resolveModuleLabel(code)}
                     </span>
                   ))}
                 </dd>
@@ -820,9 +814,9 @@ export function ModuleRequestsPage() {
                 {reviewing.modules.map((code) => (
                   <span
                     key={code}
-                    className="rounded border border-border bg-card px-2 py-0.5 font-mono text-[11px] text-primary"
+                    className="rounded border border-border bg-card px-2.5 py-0.5 text-xs font-medium text-primary"
                   >
-                    {code}
+                    {resolveModuleLabel(code)}
                   </span>
                 ))}
               </div>

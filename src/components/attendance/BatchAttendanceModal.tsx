@@ -1,9 +1,10 @@
 import { useEffect, useMemo, useState } from 'react'
-import { CalendarCheck2, CheckCircle2, Clock, Trash2, Users, XCircle } from 'lucide-react'
+import { CalendarCheck2, CheckCircle2, Clock, Download, ShieldAlert, Trash2, Users, XCircle } from 'lucide-react'
 import { Alert } from '@/components/ui/Alert'
 import { Button } from '@/components/ui/Button'
 import { Dialog } from '@/components/ui/Dialog'
 import { Input } from '@/components/ui/Input'
+import { Select } from '@/components/ui/Select'
 import { useAuth } from '@/contexts/useAuth'
 import { getErrorMessage } from '@/lib/axios'
 import {
@@ -11,9 +12,14 @@ import {
   type AttendanceRecord,
   type AttendanceStatus,
 } from '@/services/academy-workspace.service'
-import { attendanceService } from '@/services/attendance.service'
+import {
+  attendanceService,
+  getAttendanceRateTone,
+  triggerBlobDownload,
+} from '@/services/attendance.service'
 import type { Batch } from '@/services/batch.service'
 import { userService } from '@/services/user.service'
+import type { ClassAttendanceSummary } from '@/types/attendance'
 import type { UserSummary } from '@/types/user'
 
 interface BatchAttendanceModalProps {
@@ -48,6 +54,10 @@ const STATUS_META: Record<
     label: 'Absent',
     badgeClass: 'border-rose-200 bg-rose-50 text-rose-800',
   },
+  excused: {
+    label: 'Excused',
+    badgeClass: 'border-sky-200 bg-sky-50 text-sky-800',
+  },
 }
 
 export function BatchAttendanceModal({
@@ -57,15 +67,19 @@ export function BatchAttendanceModal({
   canMark = true,
   onSaved,
 }: BatchAttendanceModalProps) {
-  const { user, access } = useAuth()
+  const { user } = useAuth()
   const today = new Date().toISOString().slice(0, 10)
 
-  const [tab, setTab] = useState<'mark' | 'history'>('mark')
+  const [tab, setTab] = useState<'mark' | 'history' | 'summary'>('mark')
   const [date, setDate] = useState(today)
   const [sessionLabel, setSessionLabel] = useState('Morning GS & Prelims Session')
   const [students, setStudents] = useState<UserSummary[]>([])
   const [rows, setRows] = useState<RosterRow[]>([])
   const [history, setHistory] = useState<AttendanceRecord[]>([])
+  const [classSummary, setClassSummary] = useState<ClassAttendanceSummary | null>(null)
+  const [belowThresholdOnly, setBelowThresholdOnly] = useState(false)
+  const [exporting, setExporting] = useState(false)
+  const [correctingId, setCorrectingId] = useState<string | null>(null)
   const [loading, setLoading] = useState(false)
   const [saving, setSaving] = useState(false)
   const [notice, setNotice] = useState<string | null>(null)
@@ -109,8 +123,25 @@ export function BatchAttendanceModal({
                 },
               ]
         setStudents(rosterSource)
-        const records = await attendanceService.listAttendance({ batch_id: batch.id })
+        const [records, summaryData] = await Promise.all([
+          attendanceService.listAttendance({
+            batch_id: batch.id,
+            session: sessionLabel,
+            date,
+          }),
+          attendanceService
+            .getClassSummary(
+              {
+                batch_id: batch.id,
+                below_threshold: belowThresholdOnly ? true : undefined,
+              },
+              { batchName: batch.name },
+            )
+            .catch(() => null),
+        ])
+        if (!active) return
         setHistory(records)
+        setClassSummary(summaryData)
       } finally {
         if (active) setLoading(false)
       }
@@ -120,7 +151,7 @@ export function BatchAttendanceModal({
     return () => {
       active = false
     }
-  }, [open, batch, canMark])
+  }, [open, batch, canMark, date, sessionLabel, belowThresholdOnly])
 
   // Populate roster rows whenever students, date, or history changes
   useEffect(() => {
@@ -210,6 +241,45 @@ export function BatchAttendanceModal({
     onSaved?.()
   }
 
+  async function handleCorrectStatus(recordId: string, nextStatus: AttendanceStatus) {
+    if (!batch || correctingId) return
+    setCorrectingId(recordId)
+    setError(null)
+    try {
+      const updated = await attendanceService.correctRecord(recordId, nextStatus)
+      setHistory((prev) =>
+        prev.map((row) =>
+          row.id === recordId ? { ...row, status: updated?.status ?? nextStatus } : row,
+        ),
+      )
+      const refreshedSummary = await attendanceService
+        .getClassSummary({ batch_id: batch.id }, { batchName: batch.name })
+        .catch(() => null)
+      if (refreshedSummary) setClassSummary(refreshedSummary)
+      setNotice(`Attendance record corrected to "${nextStatus}".`)
+      onSaved?.()
+    } catch (err) {
+      setError(getErrorMessage(err, 'Unable to correct attendance record.'))
+    } finally {
+      setCorrectingId(null)
+    }
+  }
+
+  async function handleExportCsv() {
+    if (!batch || exporting) return
+    setExporting(true)
+    setError(null)
+    try {
+      const { blob, filename } = await attendanceService.exportAttendance({ batch_id: batch.id })
+      triggerBlobDownload(blob, filename)
+      setNotice('Attendance CSV exported.')
+    } catch (err) {
+      setError(getErrorMessage(err, 'Failed to export attendance CSV.'))
+    } finally {
+      setExporting(false)
+    }
+  }
+
   return (
     <Dialog
       open={open}
@@ -239,6 +309,25 @@ export function BatchAttendanceModal({
             >
               <Users size={14} />
               Attendance Log ({history.length})
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              variant={tab === 'summary' ? 'primary' : 'outline'}
+              onClick={() => setTab('summary')}
+            >
+              <ShieldAlert size={14} />
+              Class Summary
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              loading={exporting}
+              onClick={() => void handleExportCsv()}
+            >
+              <Download size={14} />
+              Export CSV
             </Button>
           </div>
           {tab === 'mark' && canMark && (
@@ -328,7 +417,7 @@ export function BatchAttendanceModal({
                   </div>
 
                   <div className="flex flex-wrap items-center gap-2">
-                    {(['present', 'late', 'absent'] as AttendanceStatus[]).map((statusKey) => {
+                    {(['present', 'late', 'absent', 'excused'] as AttendanceStatus[]).map((statusKey) => {
                       const active = row.status === statusKey
                       return (
                         <button
@@ -341,13 +430,16 @@ export function BatchAttendanceModal({
                                 ? 'border-emerald-500 bg-emerald-50 text-emerald-800'
                                 : statusKey === 'late'
                                   ? 'border-amber-500 bg-amber-50 text-amber-800'
-                                  : 'border-rose-500 bg-rose-50 text-rose-800'
+                                  : statusKey === 'excused'
+                                    ? 'border-sky-500 bg-sky-50 text-sky-800'
+                                    : 'border-rose-500 bg-rose-50 text-rose-800'
                               : 'border-border bg-surface-elevated text-muted hover:text-foreground'
                           }`}
                         >
                           {statusKey === 'present' && <CheckCircle2 size={12} />}
                           {statusKey === 'late' && <Clock size={12} />}
                           {statusKey === 'absent' && <XCircle size={12} />}
+                          {statusKey === 'excused' && <ShieldAlert size={12} />}
                           {statusKey}
                         </button>
                       )
@@ -419,18 +511,104 @@ export function BatchAttendanceModal({
                           <td className="px-3 py-2 text-muted">{record.markedBy}</td>
                           {canMark && (
                             <td className="px-3 py-2 text-right">
-                              <Button
-                                type="button"
-                                size="sm"
-                                variant="ghost"
-                                className="text-danger hover:bg-danger/10"
-                                onClick={() => handleDeleteRecord(record.id)}
-                                title="Delete attendance record"
-                              >
-                                <Trash2 size={13} />
-                              </Button>
+                              <div className="inline-flex items-center gap-1.5">
+                                <Select
+                                  value={record.status}
+                                  disabled={correctingId === record.id}
+                                  onChange={(e) =>
+                                    void handleCorrectStatus(
+                                      record.id,
+                                      e.target.value as AttendanceStatus,
+                                    )
+                                  }
+                                  className="h-7 w-24 text-[11px]"
+                                  aria-label={`Correct status for ${record.studentName}`}
+                                >
+                                  <option value="present">Present</option>
+                                  <option value="late">Late</option>
+                                  <option value="absent">Absent</option>
+                                  <option value="excused">Excused</option>
+                                </Select>
+                                <Button
+                                  type="button"
+                                  size="sm"
+                                  variant="ghost"
+                                  className="text-danger hover:bg-danger/10"
+                                  onClick={() => handleDeleteRecord(record.id)}
+                                  title="Delete attendance record"
+                                >
+                                  <Trash2 size={13} />
+                                </Button>
+                              </div>
                             </td>
                           )}
+                        </tr>
+                      )
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
+        ) : (
+          <div className="space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+              <p className="text-muted">
+                {classSummary
+                  ? `Window: ${classSummary.date_from} to ${classSummary.date_to} · Class average: ${
+                      classSummary.class_average !== null ? `${classSummary.class_average}%` : '—'
+                    } (threshold ${classSummary.threshold_percent}%)`
+                  : 'Loading class summary...'}
+              </p>
+              <label className="inline-flex cursor-pointer items-center gap-1.5 font-medium text-foreground">
+                <input
+                  type="checkbox"
+                  checked={belowThresholdOnly}
+                  onChange={(e) => setBelowThresholdOnly(e.target.checked)}
+                  className="h-3.5 w-3.5 rounded accent-primary"
+                />
+                Below threshold only
+              </label>
+            </div>
+            {!classSummary || classSummary.items.length === 0 ? (
+              <p className="py-8 text-center text-sm text-muted">
+                No class summary data available for the selected filters.
+              </p>
+            ) : (
+              <div className="overflow-x-auto rounded-control border border-border">
+                <table className="w-full text-left text-xs">
+                  <thead>
+                    <tr className="border-b border-border bg-surface text-muted">
+                      <th className="px-3 py-2 font-semibold">Learner</th>
+                      <th className="px-3 py-2 font-semibold">Held</th>
+                      <th className="px-3 py-2 font-semibold">Present</th>
+                      <th className="px-3 py-2 font-semibold">Late</th>
+                      <th className="px-3 py-2 font-semibold">Absent</th>
+                      <th className="px-3 py-2 font-semibold">Excused</th>
+                      <th className="px-3 py-2 text-right font-semibold">Rate</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-border/70">
+                    {classSummary.items.map((item) => {
+                      const pct = item.percentage ?? 0
+                      const tone = getAttendanceRateTone(pct, item.held)
+                      return (
+                        <tr key={item.user_id} className="hover:bg-surface/60">
+                          <td className="px-3 py-2 font-semibold text-foreground-strong">
+                            {item.display_name}
+                          </td>
+                          <td className="px-3 py-2 tabular-nums">{item.held}</td>
+                          <td className="px-3 py-2 tabular-nums">{item.present}</td>
+                          <td className="px-3 py-2 tabular-nums">{item.late}</td>
+                          <td className="px-3 py-2 tabular-nums">{item.absent}</td>
+                          <td className="px-3 py-2 tabular-nums">{item.excused}</td>
+                          <td className="px-3 py-2 text-right">
+                            <span
+                              className={`inline-flex rounded-full border px-2 py-0.5 text-[11px] font-semibold tabular-nums ${tone.badgeClass}`}
+                            >
+                              {item.percentage !== null ? `${item.percentage}%` : '—'}
+                            </span>
+                          </td>
                         </tr>
                       )
                     })}

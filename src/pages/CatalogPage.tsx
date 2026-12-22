@@ -891,7 +891,6 @@ export function CatalogPage({ initialTab }: { initialTab?: CatalogTab }) {
                       <TableRow key={right.key}>
                         <TableCell>
                           <p className="font-medium text-foreground-strong">{right.display_name}</p>
-                          <p className="mt-0.5 font-mono text-[11px] text-primary">{right.code}</p>
                           {right.description && (
                             <p className="mt-0.5 max-w-md text-xs text-muted">
                               {right.description}
@@ -1166,7 +1165,6 @@ export function CatalogPage({ initialTab }: { initialTab?: CatalogTab }) {
                                 title={tipParts.join(' \u2014 ')}
                               >
                                 <span>{right.display_name}</span>
-                                <span className="font-mono text-[10px] text-muted">{right.code}</span>
                                 {canEditCatalog && (
                                   <button
                                     type="button"
@@ -1218,7 +1216,7 @@ export function CatalogPage({ initialTab }: { initialTab?: CatalogTab }) {
               >
                 {modules.map((mod) => (
                   <option key={mod.code} value={mod.code}>
-                    {mod.display_name} ({mod.code})
+                    {mod.display_name}
                   </option>
                 ))}
               </Select>
@@ -1313,7 +1311,6 @@ export function CatalogPage({ initialTab }: { initialTab?: CatalogTab }) {
                       </span>
                     </div>
                     <p className="mt-0.5 text-[11px] leading-snug text-muted">{opt.description}</p>
-                    <p className="mt-1 font-mono text-[10px] text-muted">{opt.code}</p>
                   </div>
                 </label>
               )

@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from 'react'
-import { CheckCircle2 } from 'lucide-react'
+import { CalendarClock, CheckCircle2, Layers3 } from 'lucide-react'
 
 import type {
   CreateExtraAdminRoleRequest,
@@ -7,7 +7,10 @@ import type {
   ExtraAdminType,
   OrganizationCeiling,
   RoleModuleIn,
+  StaffFacultyMeta,
 } from '@/types/extra-admin'
+import type { BatchAccessEntry } from '@/services/batch-access.service'
+import type { Department } from '@/services/department.service'
 
 import { ExtraAdminRightsSelector } from '@/components/extra-admin/ExtraAdminRightsSelector'
 import { Input } from '@/components/ui/Input'
@@ -15,6 +18,7 @@ import { Button } from '@/components/ui/Button'
 import { Dialog } from '@/components/ui/Dialog'
 import { FormField } from '@/components/ui/FormField'
 import { Alert } from '@/components/ui/Alert'
+import { Select } from '@/components/ui/Select'
 import { slugifyRoleName, isReservedRoleName } from '@/lib/role-name'
 import {
   isValidIndianMobile,
@@ -25,10 +29,14 @@ import {
 
 type ExtraAdminFormProps = {
   ceiling: OrganizationCeiling
+  orgName?: string
+  orgBatches?: BatchAccessEntry[]
+  departments?: Department[]
   onSubmit: (values: {
     role: CreateExtraAdminRoleRequest
     user: Omit<CreateExtraAdminUserRequest, 'role_id'>
     adminType: ExtraAdminType
+    facultyMeta: StaffFacultyMeta
   }) => void
   isSubmitting?: boolean
   pendingRetry?: boolean
@@ -47,6 +55,9 @@ const STAFF_ROLE_TEMPLATES: {
 
 export function ExtraAdminForm({
   ceiling,
+  orgName = 'Organization',
+  orgBatches = [],
+  departments = [],
   onSubmit,
   isSubmitting = false,
   pendingRetry = false,
@@ -55,7 +66,12 @@ export function ExtraAdminForm({
   const [fullName, setFullName] = useState('')
   const [email, setEmail] = useState('')
   const [mobile, setMobile] = useState('')
+  const [employeeId, setEmployeeId] = useState('')
   const [password, setPassword] = useState('')
+  const [qualification, setQualification] = useState('')
+  const [experience, setExperience] = useState('')
+  const [departmentName, setDepartmentName] = useState('')
+  const [selectedBatchSchedules, setSelectedBatchSchedules] = useState<Record<string, string>>({})
   const [adminType, setAdminType] =
     useState<ExtraAdminType>('teacher')
   const [roleDisplayName, setRoleDisplayName] = useState('Teacher')
@@ -68,7 +84,22 @@ export function ExtraAdminForm({
     role: CreateExtraAdminRoleRequest
     user: Omit<CreateExtraAdminUserRequest, 'role_id'>
     adminType: ExtraAdminType
+    facultyMeta: StaffFacultyMeta
   } | null>(null)
+
+  function toggleBatchSelection(batch: BatchAccessEntry) {
+    setSelectedBatchSchedules((prev) => {
+      if (batch.batchId in prev) {
+        const next = { ...prev }
+        delete next[batch.batchId]
+        return next
+      }
+      return {
+        ...prev,
+        [batch.batchId]: batch.schedule || 'Mon-Fri | 09:00 AM - 12:00 PM',
+      }
+    })
+  }
 
   function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -159,19 +190,27 @@ export function ExtraAdminForm({
       STAFF_ROLE_TEMPLATES.find((item) => item.value === adminType)?.label ??
       adminType
 
+    const teachingAssignments = Object.entries(selectedBatchSchedules).map(
+      ([batchId, schedule]) => ({
+        batchId,
+        schedule: schedule.trim() || 'Schedule assigned by coordinator',
+      }),
+    )
+
     const role: CreateExtraAdminRoleRequest = {
       name: technicalRoleName,
       display_name: roleDisplayName.trim() || roleLabel,
       description: `${roleLabel} custom staff role`,
       audience: 'staff',
       modules: uniqueModules,
-      scopes: [],
+      scopes: teachingAssignments.map((a) => ({ type: 'batch', id: a.batchId })),
     }
 
     const user: Omit<CreateExtraAdminUserRequest, 'role_id'> = {
       display_name: fullName.trim(),
       email: email.trim(),
       mobile: normalizeIndianMobile(mobile),
+      employee_id: employeeId.trim() || null,
       password,
     }
 
@@ -179,6 +218,12 @@ export function ExtraAdminForm({
       role,
       user,
       adminType,
+      facultyMeta: {
+        qualification: qualification.trim(),
+        experience: experience.trim(),
+        departmentName: departmentName.trim(),
+        teachingAssignments,
+      },
     })
   }
 
@@ -192,7 +237,33 @@ export function ExtraAdminForm({
   return (
     <form onSubmit={handleSubmit} className="space-y-6">
       <div className="grid gap-4 sm:grid-cols-2">
-        <FormField label="Role name" htmlFor="extra-admin-role-name" error={fieldErrors.name} className="sm:col-span-2">
+        {!pendingRetry && (
+          <FormField label="Staff role template" htmlFor="extra-admin-role-template">
+            <Select
+              id="extra-admin-role-template"
+              value={adminType}
+              disabled={isSubmitting}
+              onChange={(event) => {
+                const nextType = event.target.value as ExtraAdminType
+                const tpl = STAFF_ROLE_TEMPLATES.find((t) => t.value === nextType)
+                setAdminType(nextType)
+                if (tpl) setRoleDisplayName(tpl.label)
+              }}
+            >
+              {STAFF_ROLE_TEMPLATES.map((type) => (
+                <option key={type.value} value={type.value}>
+                  {type.label}
+                </option>
+              ))}
+            </Select>
+          </FormField>
+        )}
+        <FormField
+          label="Role name"
+          htmlFor="extra-admin-role-name"
+          error={fieldErrors.name}
+          className={pendingRetry ? 'sm:col-span-2' : undefined}
+        >
           {pendingRetry ? (
             <div id="extra-admin-role-name" className="rounded-control border border-border bg-surface px-3 py-2 text-foreground">
               {roleDisplayName}
@@ -242,7 +313,6 @@ export function ExtraAdminForm({
           htmlFor="extra-admin-mobile"
           error={fieldErrors.mobile}
           hint={MOBILE_FORMAT_HINT}
-          className="sm:col-span-2"
         >
           <Input
             id="extra-admin-mobile"
@@ -253,6 +323,16 @@ export function ExtraAdminForm({
             onChange={(event) => setMobile(event.target.value)}
             disabled={isSubmitting}
             placeholder="+91 98100 10001"
+          />
+        </FormField>
+
+        <FormField label="Employee ID (optional)" htmlFor="extra-admin-employee-id">
+          <Input
+            id="extra-admin-employee-id"
+            value={employeeId}
+            onChange={(event) => setEmployeeId(event.target.value)}
+            disabled={isSubmitting}
+            placeholder="e.g. EMP-FAC-04"
           />
         </FormField>
 
@@ -272,32 +352,146 @@ export function ExtraAdminForm({
         </FormField>
       </div>
 
-      {!pendingRetry && <fieldset disabled={isSubmitting} className="space-y-3">
-        <legend className="mb-3 text-sm font-medium">
-          Staff role template
-        </legend>
+      {!pendingRetry && (
+        <div className="space-y-4 rounded-lg border border-border bg-surface p-4">
+          <div>
+            <p className="text-sm font-semibold text-foreground-strong">
+              Faculty Profile &amp; Teaching Schedule ({orgName})
+            </p>
+            <p className="text-xs text-muted">
+              Record academic profile details and assign batches/cohorts with their teaching schedule within {orgName}.
+            </p>
+          </div>
 
-        {STAFF_ROLE_TEMPLATES.map((type) => (
-          <label
-            key={type.value}
-            className="flex items-center gap-3 text-sm"
-          >
-            <input
-              type="radio"
-              name="admin_type"
-              value={type.value}
-              checked={adminType === type.value}
-              onChange={() => {
-                setAdminType(type.value)
-                setRoleDisplayName(type.label)
-              }}
-              className="size-4 accent-primary"
-            />
+          <div className="grid gap-3 sm:grid-cols-3">
+            <FormField label="Primary Department" htmlFor="extra-admin-department">
+              {departments.length > 0 ? (
+                <Select
+                  id="extra-admin-department"
+                  value={departmentName}
+                  onChange={(e) => setDepartmentName(e.target.value)}
+                  disabled={isSubmitting}
+                >
+                  <option value="">Select department...</option>
+                  {departments.map((dept) => (
+                    <option key={dept.id} value={dept.name}>
+                      {dept.name}
+                    </option>
+                  ))}
+                </Select>
+              ) : (
+                <Input
+                  id="extra-admin-department"
+                  value={departmentName}
+                  onChange={(e) => setDepartmentName(e.target.value)}
+                  disabled={isSubmitting}
+                  placeholder="e.g. General Studies"
+                />
+              )}
+            </FormField>
+            <FormField label="Qualification / Specialization" htmlFor="extra-admin-qualification">
+              <Input
+                id="extra-admin-qualification"
+                value={qualification}
+                onChange={(e) => setQualification(e.target.value)}
+                disabled={isSubmitting}
+                placeholder="e.g. M.A. Polity · UPSC Mentor"
+              />
+            </FormField>
+            <FormField label="Teaching Experience" htmlFor="extra-admin-experience">
+              <Input
+                id="extra-admin-experience"
+                value={experience}
+                onChange={(e) => setExperience(e.target.value)}
+                disabled={isSubmitting}
+                placeholder="e.g. 6 years"
+              />
+            </FormField>
+          </div>
 
-            {type.label}
-          </label>
-        ))}
-      </fieldset>}
+          <div className="space-y-2 border-t border-border pt-3">
+            <div className="flex items-center justify-between">
+              <span className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-muted">
+                <Layers3 size={13} className="text-primary" />
+                Batches / Cohorts Teaching &amp; Schedule
+              </span>
+              <span className="text-xs text-muted">
+                {Object.keys(selectedBatchSchedules).length} selected
+              </span>
+            </div>
+
+            {orgBatches.length === 0 ? (
+              <p className="rounded-md border border-dashed border-border bg-card px-3 py-2.5 text-xs text-muted">
+                No batches found yet for {orgName}. You can still create the staff profile now and assign batches later.
+              </p>
+            ) : (
+              <div className="grid gap-2 sm:grid-cols-2">
+                {orgBatches.map((batch) => {
+                  const checked = batch.batchId in selectedBatchSchedules
+                  return (
+                    <div
+                      key={batch.batchId}
+                      className={`rounded-md border p-3 transition-colors ${
+                        checked
+                          ? 'border-primary bg-primary-soft/25'
+                          : 'border-border bg-card'
+                      }`}
+                    >
+                      <label className="flex cursor-pointer items-start justify-between gap-2 text-xs">
+                        <span className="flex items-start gap-2">
+                          <input
+                            type="checkbox"
+                            checked={checked}
+                            onChange={() => toggleBatchSelection(batch)}
+                            disabled={isSubmitting}
+                            className="mt-0.5 size-4 accent-primary"
+                          />
+                          <span>
+                            <span className="block font-semibold text-foreground-strong">
+                              {batch.batchName}
+                            </span>
+                            <span className="block text-[11px] text-muted">
+                              {batch.departmentName}
+                            </span>
+                          </span>
+                        </span>
+                      </label>
+                      {checked ? (
+                        <div className="mt-2.5 pl-6">
+                          <label
+                            htmlFor={`prov-sched-${batch.batchId}`}
+                            className="mb-1 flex items-center gap-1 text-[11px] font-medium text-muted"
+                          >
+                            <CalendarClock size={11} />
+                            Teaching schedule
+                          </label>
+                          <Input
+                            id={`prov-sched-${batch.batchId}`}
+                            value={selectedBatchSchedules[batch.batchId] ?? ''}
+                            onChange={(e) =>
+                              setSelectedBatchSchedules((prev) => ({
+                                ...prev,
+                                [batch.batchId]: e.target.value,
+                              }))
+                            }
+                            disabled={isSubmitting}
+                            placeholder="Mon-Fri | 09:00 AM - 12:00 PM"
+                            className="h-8 text-xs"
+                          />
+                        </div>
+                      ) : (
+                        <p className="mt-1.5 pl-6 text-[11px] text-muted">
+                          Schedule: {batch.schedule}
+                        </p>
+                      )}
+                    </div>
+                  )
+                })}
+              </div>
+            )}
+          </div>
+        </div>
+      )}
 
       {!pendingRetry && (
         <ExtraAdminRightsSelector
@@ -373,6 +567,14 @@ export function ExtraAdminForm({
                       {reviewPayload.user.mobile || 'Not provided'}
                     </p>
                   </div>
+                  {reviewPayload.user.employee_id && (
+                    <div>
+                      <p className="text-xs font-medium text-muted">Employee ID</p>
+                      <p className="mt-0.5 font-mono text-sm text-foreground">
+                        {reviewPayload.user.employee_id}
+                      </p>
+                    </div>
+                  )}
                   <div>
                     <p className="text-xs font-medium text-muted">Temporary password</p>
                     <p className="mt-0.5 font-mono text-sm text-foreground">
@@ -383,19 +585,74 @@ export function ExtraAdminForm({
               </div>
             </div>
 
+            {(reviewPayload.facultyMeta.departmentName ||
+              reviewPayload.facultyMeta.qualification ||
+              reviewPayload.facultyMeta.experience ||
+              reviewPayload.facultyMeta.teachingAssignments.length > 0) && (
+              <div className="rounded-lg border border-border bg-surface p-4 space-y-2.5">
+                <p className="text-xs font-semibold uppercase tracking-wide text-primary">
+                  Faculty Profile &amp; Teaching Schedule ({orgName})
+                </p>
+                <div className="flex flex-wrap gap-4 text-xs text-foreground">
+                  {reviewPayload.facultyMeta.departmentName && (
+                    <span>
+                      <strong className="text-muted">Department:</strong>{' '}
+                      {reviewPayload.facultyMeta.departmentName}
+                    </span>
+                  )}
+                  {reviewPayload.facultyMeta.qualification && (
+                    <span>
+                      <strong className="text-muted">Qualification:</strong>{' '}
+                      {reviewPayload.facultyMeta.qualification}
+                    </span>
+                  )}
+                  {reviewPayload.facultyMeta.experience && (
+                    <span>
+                      <strong className="text-muted">Experience:</strong>{' '}
+                      {reviewPayload.facultyMeta.experience}
+                    </span>
+                  )}
+                </div>
+                {reviewPayload.facultyMeta.teachingAssignments.length > 0 && (
+                  <div className="space-y-1.5 pt-1">
+                    {reviewPayload.facultyMeta.teachingAssignments.map((assignment) => {
+                      const batchMeta = orgBatches.find((b) => b.batchId === assignment.batchId)
+                      return (
+                        <div
+                          key={assignment.batchId}
+                          className="flex flex-wrap items-center justify-between gap-2 rounded border border-border bg-card px-3 py-1.5 text-xs"
+                        >
+                          <span className="font-semibold text-foreground-strong">
+                            {batchMeta?.batchName || assignment.batchId}
+                          </span>
+                          <span className="text-primary-dark">{assignment.schedule}</span>
+                        </div>
+                      )
+                    })}
+                  </div>
+                )}
+              </div>
+            )}
+
             <div className="rounded-lg border border-border bg-surface p-4">
               <p className="text-xs font-semibold uppercase tracking-wide text-primary">
                 Assigned Module Access ({reviewPayload.role.modules.length})
               </p>
               <div className="mt-2.5 flex flex-wrap gap-2">
-                {reviewPayload.role.modules.map((mod) => (
-                  <span
-                    key={`${mod.module}-${mod.level}`}
-                    className="rounded-full border border-primary/25 bg-card px-3 py-1 text-sm font-medium text-foreground-strong"
-                  >
-                    {mod.module}: {mod.level}
-                  </span>
-                ))}
+                {reviewPayload.role.modules.map((mod) => {
+                  const modMeta = ceiling.items.find((item) => item.code === mod.module)
+                  const modName = modMeta?.display_name || mod.module
+                  const lvlName =
+                    modMeta?.levels?.find((l) => l.code === mod.level)?.display_name || mod.level
+                  return (
+                    <span
+                      key={`${mod.module}-${mod.level}`}
+                      className="rounded-full border border-primary/25 bg-card px-3 py-1 text-sm font-medium text-foreground-strong"
+                    >
+                      {modName}: {lvlName}
+                    </span>
+                  )
+                })}
               </div>
             </div>
 

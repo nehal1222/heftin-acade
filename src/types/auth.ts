@@ -133,6 +133,42 @@ export interface LoginRequest {
 
 export type LoginCredentials = LoginRequest
 
+export interface MfaLoginChallengeData {
+  mfa_required: true
+  mfa_challenge: string | null
+  mfa_enrolment_required: boolean
+  enrolment_token: string | null
+  message?: string
+}
+
+export interface MfaSetupResponse {
+  otpauth_uri: string
+  secret: string
+  qr_svg_data_uri: string
+}
+
+export interface MfaVerifyRequest {
+  mfa_challenge: string
+  code: string
+}
+
+export interface MfaEnableRequest {
+  code: string
+}
+
+export interface MfaEnableResponse {
+  recovery_codes: string[]
+  session?: AuthLoginPayload | null
+}
+
+export type LoginAttemptResult =
+  | { status: 'authenticated'; session: AuthLoginPayload }
+  | { status: 'mfa_required'; mfa: MfaLoginChallengeData }
+
+export type AuthContextLoginResult =
+  | { status: 'authenticated'; user: AuthUser }
+  | { status: 'mfa_required'; mfa: MfaLoginChallengeData }
+
 export interface ForgotPasswordRequest {
   email: string
 }

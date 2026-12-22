@@ -21,11 +21,15 @@ import {
   setTokens,
 } from '@/lib/storage'
 import { authService } from '@/services/auth.service'
+import { developmentAuthService } from '@/services/development-auth.service'
 import type {
   AuthAccess,
+  AuthContextLoginResult,
+  AuthLoginPayload,
   AuthSessionData,
   AuthUser,
   LoginCredentials,
+  MfaVerifyRequest,
   RightCode,
 } from '@/types/auth'
 
@@ -57,7 +61,12 @@ function collectRightCodes(session: AuthSessionData | null): Set<RightCode> {
 }
 
 function getInitialSession(): AuthSessionData | null {
-  if (!getAccessToken()) return null
+  const token = getAccessToken()
+  if (!token) return null
+  if (token.startsWith('dev-access:') && !developmentAuthService.isEnabled()) {
+    clearAuthStorage()
+    return null
+  }
   const cached = getStoredSession<AuthSessionData>()
   return cached?.user ? normalizeAuthSessionData(cached) : null
 }
@@ -179,40 +188,87 @@ export function AuthProvider({ children }: AuthProviderProps) {
     }
   }, [reloadMe, retrySession])
 
+  const completeAuthenticatedLogin = useCallback(
+    async (loginData: AuthLoginPayload, rememberMe = true): Promise<AuthUser> => {
+      assertAccessToken(loginData.token.access_token)
+      setTokens(
+        loginData.token.access_token,
+        loginData.token.refresh_token,
+        rememberMe,
+      )
+
+      let nextSession = normalizeAuthSessionData(loginData)
+      try {
+        nextSession = normalizeAuthSessionData(await authService.getMe(), nextSession)
+      } catch {
+        // The login envelope is a complete session contract and remains usable
+        // if /auth/me is temporarily unavailable.
+      }
+
+      setSession(nextSession)
+      setStoredSession(nextSession, rememberMe)
+      return nextSession.user
+    },
+    [],
+  )
+
   const login = useCallback(
-    async (credentials: LoginCredentials, rememberMe = true): Promise<AuthUser> => {
+    async (
+      credentials: LoginCredentials,
+      rememberMe = true,
+    ): Promise<AuthContextLoginResult> => {
       setSessionError(null)
       setSessionWarning(null)
       setPasswordChangeRequired(false)
       clearAuthStorage()
 
       try {
-        const loginData = await authService.login(credentials)
-        assertAccessToken(loginData.token.access_token)
-        setTokens(
-          loginData.token.access_token,
-          loginData.token.refresh_token,
-          rememberMe,
-        )
-
-        let nextSession = normalizeAuthSessionData(loginData)
-        try {
-          nextSession = normalizeAuthSessionData(await authService.getMe(), nextSession)
-        } catch {
-          // The login envelope is a complete session contract and remains usable
-          // if /auth/me is temporarily unavailable.
+        const result = await authService.attemptLogin(credentials)
+        if (result.status === 'mfa_required') {
+          return { status: 'mfa_required', mfa: result.mfa }
         }
-
-        setSession(nextSession)
-        setStoredSession(nextSession, rememberMe)
-        return nextSession.user
+        const user = await completeAuthenticatedLogin(result.session, rememberMe)
+        return { status: 'authenticated', user }
       } catch (error) {
         clearAuthStorage()
         setSession(null)
         throw error
       }
     },
-    [],
+    [completeAuthenticatedLogin],
+  )
+
+  const verifyMfa = useCallback(
+    async (payload: MfaVerifyRequest, rememberMe = true): Promise<AuthUser> => {
+      setSessionError(null)
+      setSessionWarning(null)
+      setPasswordChangeRequired(false)
+      try {
+        const loginData = await authService.verifyMfa(payload)
+        return await completeAuthenticatedLogin(loginData, rememberMe)
+      } catch (error) {
+        clearAuthStorage()
+        setSession(null)
+        throw error
+      }
+    },
+    [completeAuthenticatedLogin],
+  )
+
+  const completeMfaSession = useCallback(
+    async (loginData: AuthLoginPayload, rememberMe = true): Promise<AuthUser> => {
+      setSessionError(null)
+      setSessionWarning(null)
+      setPasswordChangeRequired(false)
+      try {
+        return await completeAuthenticatedLogin(loginData, rememberMe)
+      } catch (error) {
+        clearAuthStorage()
+        setSession(null)
+        throw error
+      }
+    },
+    [completeAuthenticatedLogin],
   )
 
   const logout = useCallback(async () => {
@@ -303,6 +359,8 @@ export function AuthProvider({ children }: AuthProviderProps) {
       sessionWarning,
       passwordChangeRequired,
       login,
+      verifyMfa,
+      completeMfaSession,
       logout,
       refreshSession,
       reloadMe,
@@ -323,6 +381,8 @@ export function AuthProvider({ children }: AuthProviderProps) {
       sessionWarning,
       passwordChangeRequired,
       login,
+      verifyMfa,
+      completeMfaSession,
       logout,
       refreshSession,
       reloadMe,

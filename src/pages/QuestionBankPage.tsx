@@ -6,11 +6,15 @@ import {
   Copy,
   Eye,
   FileDown,
+  FileSpreadsheet,
   KeyRound,
+  Layers,
+  Pencil,
   Plus,
   RotateCcw,
   Search,
   Trash2,
+  Upload,
 } from 'lucide-react'
 import { AppLayout } from '@/layouts/AppLayout'
 import { Alert } from '@/components/ui/Alert'
@@ -30,7 +34,13 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/Table'
-import { MetricCard, StatusPill, WorkspaceHeader } from '@/components/dashboard/DashboardPrimitives'
+import {
+  MetricCard,
+  SectionHeader,
+  StatusPill,
+  WorkspaceHeader,
+  WorkspaceTabs,
+} from '@/components/dashboard/DashboardPrimitives'
 import { useAuth } from '@/contexts/useAuth'
 import { getApiState, type ApiStateKind } from '@/lib/api-state'
 import { getErrorMessage } from '@/lib/axios'
@@ -38,10 +48,13 @@ import { exportQuestionsToPdf } from '@/lib/pdf-export'
 import { RIGHTS } from '@/lib/rights'
 import { academyWorkspaceService } from '@/services/academy-workspace.service'
 import { organizationService } from '@/services/organization.service'
-import { questionService } from '@/services/question.service'
+import { questionService, toSubjectCode } from '@/services/question.service'
 import type { OrganizationOut } from '@/types/organization'
 import type {
   QuestionDifficulty,
+  QuestionGroup,
+  QuestionImportItem,
+  QuestionImportResult,
   QuestionRecord,
   QuestionType,
 } from '@/types/question'
@@ -75,16 +88,22 @@ export function QuestionBankPage() {
   const { user, access, hasRight, subjects: authSubjects } = useAuth()
   const isSuperAdmin = access.heftin_admin
   const canAuthor =
-    isSuperAdmin ||
-    access.org_admin ||
-    hasRight(RIGHTS.TESTS_PUBLISH) ||
-    hasRight(RIGHTS.MATERIAL_EDIT)
+    !isSuperAdmin &&
+    !access.student &&
+    (access.org_admin ||
+      hasRight(RIGHTS.TESTS_PUBLISH) ||
+      hasRight(RIGHTS.MATERIAL_EDIT))
+  const canEdit = canAuthor
   const tenantOrgId = user?.organization?.id ?? 'heftin-academy-test-org'
   const tenantOrgName =
     user?.organization?.display_name || user?.organization?.name || 'Heftin Academy Test Organization'
 
+  const [activeTab, setActiveTab] = useState<'questions' | 'groups'>('questions')
   const [questions, setQuestions] = useState<QuestionRecord[]>([])
   const [totalCount, setTotalCount] = useState(0)
+  const [groups, setGroups] = useState<QuestionGroup[]>([])
+  const [groupsLoading, setGroupsLoading] = useState(false)
+  const [topicSuggestions, setTopicSuggestions] = useState<string[]>([])
   const [loadState, setLoadState] = useState<ApiStateKind | 'ready'>('loading')
   const [loadError, setLoadError] = useState<string | null>(null)
   const [orgs, setOrgs] = useState<OrganizationOut[]>([])
@@ -135,13 +154,34 @@ export function QuestionBankPage() {
   const [pyqError, setPyqError] = useState<string | null>(null)
   const [savingPyq, setSavingPyq] = useState(false)
 
+  const [selectedGroupId, setSelectedGroupId] = useState<string>('')
+
+  const [groupModalOpen, setGroupModalOpen] = useState(false)
+  const [editingGroupId, setEditingGroupId] = useState<string | null>(null)
+  const [groupSubject, setGroupSubject] = useState('General Studies')
+  const [groupTitle, setGroupTitle] = useState('')
+  const [groupPassage, setGroupPassage] = useState('')
+  const [groupError, setGroupError] = useState<string | null>(null)
+  const [savingGroup, setSavingGroup] = useState(false)
+
+  const [importModalOpen, setImportModalOpen] = useState(false)
+  const [importSubject, setImportSubject] = useState('Indian Polity')
+  const [importJson, setImportJson] = useState('')
+  const [importResult, setImportResult] = useState<QuestionImportResult | null>(null)
+  const [importError, setImportError] = useState<string | null>(null)
+  const [importing, setImporting] = useState(false)
+
   const loadQuestions = useCallback(async () => {
+    if (isSuperAdmin) {
+      setLoadState('forbidden')
+      return
+    }
     setLoadState('loading')
     setLoadError(null)
     try {
-      const page = await questionService.listQuestionsPage(
-        isSuperAdmin ? undefined : { organization_id: tenantOrgId },
-      )
+      const page = await questionService.listQuestionsPage({
+        organization_id: tenantOrgId,
+      })
       setQuestions(page.items)
       setTotalCount(page.total)
       setLoadState('ready')
@@ -157,6 +197,42 @@ export function QuestionBankPage() {
   useEffect(() => {
     void loadQuestions()
   }, [loadQuestions])
+
+  const loadGroups = useCallback(async () => {
+    if (isSuperAdmin) return
+    setGroupsLoading(true)
+    try {
+      const page = await questionService.listGroups({ limit: 100 })
+      setGroups(page.items)
+    } catch {
+      setGroups([])
+    } finally {
+      setGroupsLoading(false)
+    }
+  }, [isSuperAdmin])
+
+  useEffect(() => {
+    void loadGroups()
+  }, [loadGroups])
+
+  useEffect(() => {
+    if (!modalOpen || !subject.trim()) {
+      setTopicSuggestions([])
+      return
+    }
+    let active = true
+    questionService
+      .listTopics(toSubjectCode(subject))
+      .then((list) => {
+        if (active) setTopicSuggestions(list)
+      })
+      .catch(() => {
+        if (active) setTopicSuggestions([])
+      })
+    return () => {
+      active = false
+    }
+  }, [modalOpen, subject])
 
   useEffect(() => {
     if (!isSuperAdmin) {
@@ -310,6 +386,7 @@ export function QuestionBankPage() {
     setOptions(['', '', '', ''])
     setCorrectIndex(0)
     setModelAnswer('')
+    setSelectedGroupId('')
     setFormError(null)
     setModalOpen(true)
   }
@@ -327,6 +404,7 @@ export function QuestionBankPage() {
     setOptions(item.options.length >= 2 ? [...item.options] : ['', '', '', ''])
     setCorrectIndex(item.correctIndex)
     setModelAnswer(item.modelAnswer)
+    setSelectedGroupId(item.groupId ?? '')
   }
 
   async function openPreview(item: QuestionRecord) {
@@ -344,6 +422,7 @@ export function QuestionBankPage() {
   }
 
   async function openEdit(item: QuestionRecord) {
+    if (!canEdit) return
     populateFormFromQuestion(item)
     setFormError(null)
     setModalOpen(true)
@@ -432,7 +511,7 @@ export function QuestionBankPage() {
 
   async function handleSave(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    if (!canAuthor) return
+    if (!canAuthor || (editingId && !canEdit)) return
     setFormError(null)
 
     if (!subject.trim()) {
@@ -494,6 +573,7 @@ export function QuestionBankPage() {
               options: type === 'prelims_mcq' ? cleanedOptions : undefined,
               correct_index: type === 'prelims_mcq' ? resolvedCorrectIndex : undefined,
               model_answer: modelAnswer.trim() || undefined,
+              group_id: selectedGroupId || null,
             },
             { orgId: resolvedOrgId, orgName: resolvedOrgName },
           )
@@ -509,6 +589,7 @@ export function QuestionBankPage() {
               options: type === 'prelims_mcq' ? cleanedOptions : undefined,
               correct_index: type === 'prelims_mcq' ? resolvedCorrectIndex : undefined,
               model_answer: modelAnswer.trim() || undefined,
+              group_id: selectedGroupId || null,
             },
             { orgId: resolvedOrgId, orgName: resolvedOrgName },
           )
@@ -534,6 +615,7 @@ export function QuestionBankPage() {
   }
 
   function openAnswerKeyDialog(item: QuestionRecord) {
+    if (!canEdit) return
     setAnswerKeyTarget(item)
     setAnswerKeyIndex(item.correctIndex)
     setAnswerKeyText(item.modelAnswer)
@@ -542,7 +624,7 @@ export function QuestionBankPage() {
 
   async function handleSaveAnswerKey(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    if (!answerKeyTarget || !canAuthor) return
+    if (!answerKeyTarget || !canEdit) return
     setAnswerKeyError(null)
 
     if (
@@ -580,6 +662,7 @@ export function QuestionBankPage() {
   }
 
   function openPyqDialog(item: QuestionRecord) {
+    if (!canEdit) return
     setPyqTarget(item)
     setPyqIsPyq(true)
     setPyqYear(item.pyqYear ? String(item.pyqYear) : String(new Date().getFullYear() - 1))
@@ -590,7 +673,7 @@ export function QuestionBankPage() {
 
   async function handleSavePyq(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    if (!pyqTarget || !canAuthor) return
+    if (!pyqTarget || !canEdit) return
     setPyqError(null)
 
     let parsedYear: number | null = null
@@ -623,6 +706,165 @@ export function QuestionBankPage() {
     } finally {
       setSavingPyq(false)
     }
+  }
+
+  function openCreateGroup() {
+    setEditingGroupId(null)
+    setGroupSubject(modalSubjectChoices[0] ?? 'General Studies')
+    setGroupTitle('')
+    setGroupPassage('')
+    setGroupError(null)
+    setGroupModalOpen(true)
+  }
+
+  async function openEditGroup(group: QuestionGroup) {
+    setEditingGroupId(group.id)
+    setGroupSubject(group.subject_name || group.subject_code)
+    setGroupTitle(group.title)
+    setGroupPassage(group.passage)
+    setGroupError(null)
+    setGroupModalOpen(true)
+    try {
+      const fresh = await questionService.getGroup(group.id)
+      setGroupTitle(fresh.title)
+      setGroupPassage(fresh.passage)
+    } catch {
+      // Keep list record if detail fetch fails
+    }
+  }
+
+  async function handleSaveGroup(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    if (!canEdit) return
+    setGroupError(null)
+    if (!groupTitle.trim() || !groupPassage.trim()) {
+      setGroupError('Group title and passage text are required.')
+      return
+    }
+
+    setSavingGroup(true)
+    try {
+      if (editingGroupId) {
+        const updated = await questionService.updateGroup(editingGroupId, {
+          title: groupTitle.trim(),
+          passage: groupPassage.trim(),
+        })
+        setGroups((prev) => prev.map((g) => (g.id === updated.id ? updated : g)))
+        setNotice(`Passage group "${updated.title}" updated.`)
+      } else {
+        const created = await questionService.createGroup({
+          subject_code: toSubjectCode(groupSubject),
+          title: groupTitle.trim(),
+          passage: groupPassage.trim(),
+        })
+        setGroups((prev) => [created, ...prev])
+        setNotice(`Passage group "${created.title}" created.`)
+      }
+      setGroupModalOpen(false)
+    } catch (err) {
+      setGroupError(getErrorMessage(err, 'Failed to save passage group.'))
+    } finally {
+      setSavingGroup(false)
+    }
+  }
+
+  function openImportModal() {
+    setImportSubject(modalSubjectChoices[0] ?? 'Indian Polity')
+    setImportJson('')
+    setImportResult(null)
+    setImportError(null)
+    setImportModalOpen(true)
+  }
+
+  function loadSampleImportJson() {
+    const sample: QuestionImportItem[] = [
+      {
+        question_type: 'single_correct_mcq',
+        stem: 'Which Article of the Indian Constitution deals with the Uniform Civil Code?',
+        options: ['Article 40', 'Article 44', 'Article 48', 'Article 50'],
+        answer_key: { correct_index: 1, explanation: 'Article 44 directs the State to secure a Uniform Civil Code.' },
+        difficulty: 'easy',
+        topic: 'Constitutional Framework',
+        pyq_exam: 'UPSC Prelims',
+        pyq_year: 2023,
+      },
+      {
+        question_type: 'long_answer_essay',
+        stem: 'Evaluate the role of Finance Commission grants in strengthening cooperative federalism in India.',
+        rubric: 'Cover vertical/horizontal devolution, Article 280 mandate, and recent reforms.',
+        difficulty: 'medium',
+        topic: 'Federalism',
+      },
+    ]
+    setImportJson(JSON.stringify(sample, null, 2))
+    setImportError(null)
+    setImportResult(null)
+  }
+
+  async function handleRunImport(dryRun: boolean) {
+    setImportError(null)
+    setImportResult(null)
+    let parsed: unknown
+    try {
+      parsed = JSON.parse(importJson)
+    } catch {
+      setImportError('Enter a valid JSON array of questions (up to 500 items).')
+      return
+    }
+
+    const rows = Array.isArray(parsed)
+      ? parsed
+      : parsed && typeof parsed === 'object' && Array.isArray((parsed as { questions?: unknown }).questions)
+        ? (parsed as { questions: unknown[] }).questions
+        : null
+
+    if (!rows || rows.length === 0) {
+      setImportError('Provide at least 1 question object inside a JSON array.')
+      return
+    }
+    if (rows.length > 500) {
+      setImportError('Maximum 500 questions can be imported per batch.')
+      return
+    }
+
+    setImporting(true)
+    try {
+      const result = await questionService.importQuestions(
+        {
+          subject_code: toSubjectCode(importSubject),
+          dry_run: dryRun,
+          questions: rows as QuestionImportItem[],
+        },
+        {
+          orgId: tenantOrgId,
+          orgName: tenantOrgName,
+          subjectLabel: importSubject,
+        },
+      )
+      setImportResult(result)
+      if (!dryRun && result.created > 0) {
+        setNotice(`Imported ${result.created} question${result.created === 1 ? '' : 's'} into ${importSubject}.`)
+        await loadQuestions()
+      }
+    } catch (err) {
+      setImportError(getErrorMessage(err, 'Bulk import request failed.'))
+    } finally {
+      setImporting(false)
+    }
+  }
+
+  if (isSuperAdmin) {
+    return (
+      <AppLayout>
+        <div className="mx-auto max-w-4xl py-8">
+          <AsyncState
+            state="forbidden"
+            title="Organization access only"
+            description="Question Bank access is scoped to individual organizations."
+          />
+        </div>
+      </AppLayout>
+    )
   }
 
   return (
@@ -661,10 +903,30 @@ export function QuestionBankPage() {
                 Export PDF
               </Button>
               {canAuthor && (
-                <Button type="button" size="sm" onClick={openCreate}>
-                  <Plus size={14} className="mr-1.5" />
-                  Add Question
-                </Button>
+                <>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={openImportModal}
+                  >
+                    <Upload size={14} className="mr-1.5" />
+                    Import Questions
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={openCreateGroup}
+                  >
+                    <Layers size={14} className="mr-1.5" />
+                    New Group
+                  </Button>
+                  <Button type="button" size="sm" onClick={openCreate}>
+                    <Plus size={14} className="mr-1.5" />
+                    Add Question
+                  </Button>
+                </>
               )}
             </>
           }
@@ -693,28 +955,39 @@ export function QuestionBankPage() {
 
         {loadState === 'ready' && (
           <>
-            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-              <MetricCard
-                label="Subjects Covered"
-                value={subjectOptions.length}
-                hint="Distinct curriculum areas"
-              />
-              <MetricCard
-                label="Easy / Medium / Hard"
-                value={`${stats.easy} / ${stats.medium} / ${stats.hard}`}
-                hint="Difficulty distribution"
-              />
-              <MetricCard
-                label="PYQ Questions"
-                value={stats.pyqCount}
-                hint="Previous year tagged"
-              />
-              <MetricCard
-                label="Visible Now"
-                value={filtered.length}
-                hint={hasActiveFilters ? 'Filtered view active' : 'Showing full question bank'}
-              />
-            </div>
+            <WorkspaceTabs
+              tabs={[
+                { id: 'questions', label: 'Questions', count: orgScopedQuestions.length },
+                { id: 'groups', label: 'Passage Groups', count: groups.length },
+              ]}
+              active={activeTab}
+              onChange={(id) => setActiveTab(id as 'questions' | 'groups')}
+            />
+
+            {activeTab === 'questions' && (
+              <>
+                <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+                  <MetricCard
+                    label="Subjects Covered"
+                    value={subjectOptions.length}
+                    hint="Distinct curriculum areas"
+                  />
+                  <MetricCard
+                    label="Easy / Medium / Hard"
+                    value={`${stats.easy} / ${stats.medium} / ${stats.hard}`}
+                    hint="Difficulty distribution"
+                  />
+                  <MetricCard
+                    label="PYQ Questions"
+                    value={stats.pyqCount}
+                    hint="Previous year tagged"
+                  />
+                  <MetricCard
+                    label="Visible Now"
+                    value={filtered.length}
+                    hint={hasActiveFilters ? 'Filtered view active' : 'Showing full question bank'}
+                  />
+                </div>
 
             <Card className="space-y-4">
               <div className="flex flex-wrap items-center gap-3">
@@ -897,7 +1170,12 @@ export function QuestionBankPage() {
                                   type="button"
                                   variant="ghost"
                                   size="sm"
-                                  title="Set answer key"
+                                  disabled={!canEdit}
+                                  title={
+                                    canEdit
+                                      ? 'Set answer key'
+                                      : 'Editing is disabled for Super Admin'
+                                  }
                                   aria-label="Set answer key"
                                   onClick={() => openAnswerKeyDialog(item)}
                                 >
@@ -907,7 +1185,12 @@ export function QuestionBankPage() {
                                   type="button"
                                   variant="ghost"
                                   size="sm"
-                                  title="Mark PYQ"
+                                  disabled={!canEdit}
+                                  title={
+                                    canEdit
+                                      ? 'Mark PYQ'
+                                      : 'Editing is disabled for Super Admin'
+                                  }
                                   aria-label="Mark PYQ"
                                   onClick={() => openPyqDialog(item)}
                                 >
@@ -920,6 +1203,12 @@ export function QuestionBankPage() {
                                   type="button"
                                   variant="outline"
                                   size="sm"
+                                  disabled={!canEdit}
+                                  title={
+                                    canEdit
+                                      ? 'Edit question'
+                                      : 'Editing is disabled for Super Admin'
+                                  }
                                   onClick={() => void openEdit(item)}
                                 >
                                   Edit
@@ -954,6 +1243,79 @@ export function QuestionBankPage() {
                 </Table>
               )}
             </Card>
+              </>
+            )}
+
+            {activeTab === 'groups' && (
+              <Card className="space-y-4">
+                <SectionHeader
+                  title="Passage & Question Groups"
+                  description="Manage shared reading passages and linked comprehension contexts for your organization."
+                  action={
+                    canAuthor ? (
+                      <Button type="button" size="sm" onClick={openCreateGroup}>
+                        <Plus size={14} className="mr-1.5" />
+                        Create Group
+                      </Button>
+                    ) : undefined
+                  }
+                />
+
+                {groupsLoading ? (
+                  <AsyncState state="loading" />
+                ) : groups.length === 0 ? (
+                  <AsyncState
+                    state="empty"
+                    title="No passage groups yet"
+                    description="Create a passage group to link multiple questions to a shared case study or paragraph."
+                    action={
+                      canAuthor ? (
+                        <Button type="button" size="sm" onClick={openCreateGroup}>
+                          <Plus size={14} className="mr-1.5" />
+                          Create Group
+                        </Button>
+                      ) : undefined
+                    }
+                  />
+                ) : (
+                  <div className="grid gap-3 md:grid-cols-2">
+                    {groups.map((grp) => (
+                      <div
+                        key={grp.id}
+                        className="flex flex-col justify-between gap-3 rounded-lg border border-border bg-surface p-4"
+                      >
+                        <div className="space-y-2">
+                          <div className="flex items-start justify-between gap-2">
+                            <div>
+                              <h3 className="text-sm font-semibold text-foreground-strong">
+                                {grp.title}
+                              </h3>
+                              <span className="mt-1 inline-block rounded-full border border-border bg-card px-2 py-0.5 text-[11px] font-medium text-primary-dark">
+                                {grp.subject_name || grp.subject_code}
+                              </span>
+                            </div>
+                            {canEdit && (
+                              <Button
+                                type="button"
+                                variant="outline"
+                                size="sm"
+                                onClick={() => void openEditGroup(grp)}
+                              >
+                                <Pencil size={12} className="mr-1" />
+                                Edit
+                              </Button>
+                            )}
+                          </div>
+                          <p className="line-clamp-3 whitespace-pre-wrap text-xs leading-relaxed text-muted">
+                            {grp.passage}
+                          </p>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </Card>
+            )}
           </>
         )}
       </div>
@@ -1063,6 +1425,8 @@ export function QuestionBankPage() {
                   <Button
                     type="button"
                     variant="outline"
+                    disabled={!canEdit}
+                    title={canEdit ? undefined : 'Editing is disabled for Super Admin'}
                     onClick={() => openAnswerKeyDialog(previewQuestion)}
                   >
                     <KeyRound size={13} className="mr-1.5" />
@@ -1071,6 +1435,8 @@ export function QuestionBankPage() {
                   <Button
                     type="button"
                     variant="outline"
+                    disabled={!canEdit}
+                    title={canEdit ? undefined : 'Editing is disabled for Super Admin'}
                     onClick={() => openPyqDialog(previewQuestion)}
                   >
                     <BookmarkCheck size={13} className="mr-1.5" />
@@ -1078,6 +1444,8 @@ export function QuestionBankPage() {
                   </Button>
                   <Button
                     type="button"
+                    disabled={!canEdit}
+                    title={canEdit ? undefined : 'Editing is disabled for Super Admin'}
                     onClick={() => {
                       const target = previewQuestion
                       setPreviewQuestion(null)
@@ -1199,16 +1567,48 @@ export function QuestionBankPage() {
                 )}
               </div>
             </FormField>
-            <FormField label="Topic" htmlFor="qb-topic">
+            <FormField
+              label="Topic"
+              htmlFor="qb-topic"
+              hint={
+                topicSuggestions.length > 0
+                  ? `${topicSuggestions.length} syllabus / bank topics available`
+                  : undefined
+              }
+            >
               <Input
                 id="qb-topic"
+                list="qb-topic-suggestions"
                 value={topic}
                 onChange={(e) => setTopic(e.target.value)}
                 placeholder="e.g. Federalism"
                 disabled={savingQuestion}
               />
+              <datalist id="qb-topic-suggestions">
+                {topicSuggestions.map((t) => (
+                  <option key={t} value={t} />
+                ))}
+              </datalist>
             </FormField>
           </div>
+
+          {groups.length > 0 && (
+            <FormField label="Passage / Question Group (optional)" htmlFor="qb-group">
+              <Select
+                id="qb-group"
+                value={selectedGroupId}
+                onChange={(e) => setSelectedGroupId(e.target.value)}
+                disabled={savingQuestion}
+              >
+                <option value="">Standalone question (no passage group)</option>
+                {groups.map((grp) => (
+                  <option key={grp.id} value={grp.id}>
+                    {grp.title} ({grp.subject_name || grp.subject_code})
+                  </option>
+                ))}
+              </Select>
+            </FormField>
+          )}
 
           <div className="space-y-1.5">
             <div className="flex items-center justify-between">
@@ -1520,6 +1920,191 @@ export function QuestionBankPage() {
             </div>
           </form>
         )}
+      </Dialog>
+
+      <Dialog
+        open={groupModalOpen}
+        onClose={() => {
+          if (!savingGroup) setGroupModalOpen(false)
+        }}
+        title={editingGroupId ? 'Edit passage group' : 'Create passage group'}
+        description="Link multiple questions to a shared reading passage or case study."
+        className="max-w-2xl"
+      >
+        <form onSubmit={(e) => void handleSaveGroup(e)} className="space-y-4">
+          {groupError && <Alert variant="error">{groupError}</Alert>}
+
+          {!editingGroupId && (
+            <FormField label="Subject *" htmlFor="grp-subject">
+              <Select
+                id="grp-subject"
+                value={groupSubject}
+                onChange={(e) => setGroupSubject(e.target.value)}
+                disabled={savingGroup}
+              >
+                {modalSubjectChoices.map((choice) => (
+                  <option key={choice} value={choice}>
+                    {choice}
+                  </option>
+                ))}
+              </Select>
+            </FormField>
+          )}
+
+          <FormField label="Group title *" htmlFor="grp-title">
+            <Input
+              id="grp-title"
+              value={groupTitle}
+              onChange={(e) => setGroupTitle(e.target.value)}
+              placeholder="e.g. Parliamentary Privileges & Judicial Review"
+              disabled={savingGroup}
+              required
+            />
+          </FormField>
+
+          <FormField label="Shared passage / case study *" htmlFor="grp-passage">
+            <textarea
+              id="grp-passage"
+              rows={6}
+              value={groupPassage}
+              onChange={(e) => setGroupPassage(e.target.value)}
+              placeholder="Paste the shared reading passage, data table, or case scenario..."
+              disabled={savingGroup}
+              className={TEXTAREA_CLASS}
+              required
+            />
+          </FormField>
+
+          <div className="flex justify-end gap-2 border-t border-border pt-3">
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => setGroupModalOpen(false)}
+              disabled={savingGroup}
+            >
+              Cancel
+            </Button>
+            <Button type="submit" loading={savingGroup}>
+              {editingGroupId ? 'Save group' : 'Create group'}
+            </Button>
+          </div>
+        </form>
+      </Dialog>
+
+      <Dialog
+        open={importModalOpen}
+        onClose={() => {
+          if (!importing) setImportModalOpen(false)
+        }}
+        title="Bulk import questions"
+        description="Validate up to 500 questions in one batch with Dry Run before saving to your organization bank."
+        className="max-w-3xl"
+      >
+        <div className="space-y-4">
+          {importError && <Alert variant="error">{importError}</Alert>}
+
+          <div className="flex flex-wrap items-end justify-between gap-3">
+            <FormField label="Target subject *" htmlFor="imp-subject" className="min-w-[220px] flex-1">
+              <Select
+                id="imp-subject"
+                value={importSubject}
+                onChange={(e) => setImportSubject(e.target.value)}
+                disabled={importing}
+              >
+                {modalSubjectChoices.map((choice) => (
+                  <option key={choice} value={choice}>
+                    {choice}
+                  </option>
+                ))}
+              </Select>
+            </FormField>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={loadSampleImportJson}
+              disabled={importing}
+            >
+              <FileSpreadsheet size={14} className="mr-1.5" />
+              Load sample JSON
+            </Button>
+          </div>
+
+          <FormField
+            label="Questions JSON array *"
+            htmlFor="imp-json"
+            hint="Each item uses question_type, stem, optional options, answer_key, rubric, difficulty, topic, pyq_exam, pyq_year."
+          >
+            <textarea
+              id="imp-json"
+              rows={9}
+              value={importJson}
+              onChange={(e) => setImportJson(e.target.value)}
+              placeholder='[{"question_type":"single_correct_mcq","stem":"...","options":["A","B","C","D"],"answer_key":{"correct_index":0},"difficulty":"medium","topic":"Polity"}]'
+              disabled={importing}
+              className={`${TEXTAREA_CLASS} font-mono text-xs`}
+            />
+          </FormField>
+
+          {importResult && (
+            <div className="space-y-2.5 rounded-lg border border-border bg-surface p-3.5 text-xs">
+              <div className="flex flex-wrap items-center gap-3">
+                <StatusPill tone={importResult.invalid === 0 ? 'active' : 'warning'}>
+                  {importResult.dry_run ? 'Dry Run Preview' : 'Import Complete'}
+                </StatusPill>
+                <span>Total: <strong>{importResult.total}</strong></span>
+                <span className="text-emerald-700">Valid: <strong>{importResult.valid}</strong></span>
+                <span className={importResult.invalid > 0 ? 'text-danger' : 'text-muted'}>
+                  Invalid: <strong>{importResult.invalid}</strong>
+                </span>
+                {!importResult.dry_run && (
+                  <span className="text-primary-dark">Created: <strong>{importResult.created}</strong></span>
+                )}
+              </div>
+              {importResult.errors.length > 0 && (
+                <div className="max-h-36 space-y-1 overflow-y-auto rounded border border-danger/30 bg-card p-2.5">
+                  {importResult.errors.map((err) => (
+                    <p key={err.row} className="text-danger">
+                      Row {err.row}:{' '}
+                      {Object.entries(err.fields)
+                        .map(([field, msg]) => `${field}: ${msg}`)
+                        .join('; ')}
+                    </p>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
+
+          <div className="flex flex-wrap justify-end gap-2 border-t border-border pt-3">
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => setImportModalOpen(false)}
+              disabled={importing}
+            >
+              Close
+            </Button>
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => void handleRunImport(true)}
+              loading={importing}
+              disabled={!importJson.trim()}
+            >
+              Validate (Dry Run)
+            </Button>
+            <Button
+              type="button"
+              onClick={() => void handleRunImport(false)}
+              loading={importing}
+              disabled={!importJson.trim()}
+            >
+              <Upload size={14} className="mr-1.5" />
+              Import questions
+            </Button>
+          </div>
+        </div>
       </Dialog>
 
       <ConfirmDialog

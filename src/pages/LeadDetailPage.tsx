@@ -340,8 +340,19 @@ export function LeadDetailPage() {
       setReviewLeadSaveOpen(false)
       setNotice('Lead updated successfully.')
     } catch (err) {
-      if (axios.isAxiosError(err) && err.response?.status === 409) {
+      const isConflict =
+        (axios.isAxiosError(err) && err.response?.status === 409) ||
+        (err instanceof Error && (err as { status?: number }).status === 409) ||
+        (err instanceof Error && err.message.toLowerCase().includes('version conflict'))
+      if (isConflict) {
         setVersionConflict(true)
+        try {
+          const freshRaw = await contactService.getLead(leadId)
+          const fresh = normalizeDetail(freshRaw)
+          if (fresh) syncFormFromLead(fresh)
+        } catch {
+          // Keep current state if reload fails
+        }
       }
       setFieldErrors(getFieldErrors(err))
       setError(getErrorMessage(err, 'Failed to update lead.'))
@@ -397,24 +408,43 @@ export function LeadDetailPage() {
       setActivityText('')
       setActivityFollowUpAt('')
 
-      setLead((prev) =>
-        prev
-          ? {
-              ...prev,
-              version: prev.version + 1,
-              followUpAt: isoFollowUp ?? prev.followUpAt,
-              updatedAt: created.created_at,
-            }
-          : prev,
-      )
-      if (isoFollowUp) {
-        setFollowUpAt(toDatetimeLocalValue(isoFollowUp))
+      try {
+        const refreshedRaw = await contactService.getLead(leadId)
+        const refreshed = normalizeDetail(refreshedRaw)
+        if (refreshed) {
+          syncFormFromLead(refreshed)
+        }
+      } catch {
+        setLead((prev) =>
+          prev
+            ? {
+                ...prev,
+                version: prev.version + 1,
+                followUpAt: isoFollowUp ?? prev.followUpAt,
+                updatedAt: created.created_at,
+              }
+            : prev,
+        )
+        if (isoFollowUp) {
+          setFollowUpAt(toDatetimeLocalValue(isoFollowUp))
+        }
       }
       setReviewActivityOpen(false)
-      setNotice('Activity recorded and lead version updated.')
+      setNotice('Activity recorded and lead updated.')
     } catch (err) {
-      if (axios.isAxiosError(err) && err.response?.status === 409) {
+      const isConflict =
+        (axios.isAxiosError(err) && err.response?.status === 409) ||
+        (err instanceof Error && (err as { status?: number }).status === 409) ||
+        (err instanceof Error && err.message.toLowerCase().includes('version conflict'))
+      if (isConflict) {
         setVersionConflict(true)
+        try {
+          const freshRaw = await contactService.getLead(leadId)
+          const fresh = normalizeDetail(freshRaw)
+          if (fresh) syncFormFromLead(fresh)
+        } catch {
+          // Keep current state if reload fails
+        }
       }
       const parsedFields = getFieldErrors(err)
       setActivityErrors(parsedFields)

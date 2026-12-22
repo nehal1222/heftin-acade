@@ -23,6 +23,7 @@ export interface QuestionListParams {
 
 export interface QuestionCreateIn {
   organization_id?: string
+  subject_code?: string
   question_type: QuestionType
   subject: string
   topic?: string
@@ -32,6 +33,7 @@ export interface QuestionCreateIn {
   options?: string[]
   correct_index?: number
   model_answer?: string
+  group_id?: string | null
   is_pyq?: boolean
   pyq_year?: number | null
   pyq_exam?: string | null
@@ -40,6 +42,7 @@ export interface QuestionCreateIn {
 
 export interface QuestionUpdateIn {
   organization_id?: string
+  subject_code?: string
   question_type: QuestionType
   subject: string
   topic?: string
@@ -49,6 +52,7 @@ export interface QuestionUpdateIn {
   options?: string[]
   correct_index?: number
   model_answer?: string
+  group_id?: string | null
 }
 
 export interface QuestionAnswerKeyIn {
@@ -72,6 +76,7 @@ export interface QuestionRecord {
   orgName: string
   type: QuestionType
   subject: string
+  subjectCode?: string
   topic: string
   difficulty: QuestionDifficulty
   prompt: string
@@ -79,6 +84,8 @@ export interface QuestionRecord {
   correctIndex: number
   modelAnswer: string
   marks: number
+  groupId?: string | null
+  groupTitle?: string | null
   isPyq: boolean
   pyqYear: number | null
   pyqExam: string | null
@@ -89,4 +96,63 @@ export interface QuestionRecord {
 export interface QuestionPage {
   total: number
   items: QuestionRecord[]
+}
+
+export interface QuestionGroup {
+  id: string
+  subject_code: string
+  subject_name: string
+  title: string
+  passage: string
+  created_at: string
+  updated_at: string
+}
+
+export interface QuestionGroupPage {
+  total: number
+  items: QuestionGroup[]
+}
+
+export interface QuestionGroupCreateIn {
+  subject_code: string
+  title: string
+  passage: string
+}
+
+export interface QuestionGroupUpdateIn {
+  title: string
+  passage: string
+}
+
+export interface QuestionImportItem {
+  question_type: string
+  stem: string
+  options?: unknown[] | Record<string, unknown> | null
+  answer_key?: Record<string, unknown> | null
+  rubric?: string | null
+  difficulty?: QuestionDifficulty | 'very_hard'
+  language?: string
+  pyq_exam?: string | null
+  pyq_year?: number | null
+  topic?: string | null
+}
+
+export interface QuestionImportIn {
+  subject_code: string
+  dry_run?: boolean
+  questions: QuestionImportItem[]
+}
+
+export interface QuestionImportRowError {
+  row: number
+  fields: Record<string, string>
+}
+
+export interface QuestionImportResult {
+  dry_run: boolean
+  total: number
+  valid: number
+  invalid: number
+  errors: QuestionImportRowError[]
+  created: number
 }

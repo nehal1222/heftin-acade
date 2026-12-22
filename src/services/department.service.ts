@@ -15,14 +15,16 @@ export type DepartmentInput = {
 }
 
 export const departmentService = {
-  async getDepartments(isActive?: boolean): Promise<Department[]> {
+  async getDepartments(isActive?: boolean, orgId?: string): Promise<Department[]> {
     if (developmentAuthService.shouldUseLocalStore(getAccessToken())) {
       const { devAcademyMock } = await import('./dev/academy.mock')
       return devAcademyMock.listDepartments(isActive)
     }
 
+    const endpoint = orgId ? `/orgs/${encodeURIComponent(orgId)}/departments` : '/departments/'
+
     return listAll(async (skip, limit) => {
-      const { data } = await api.get<unknown>('/departments/', {
+      const { data } = await api.get<unknown>(endpoint, {
         params: {
           skip,
           limit,

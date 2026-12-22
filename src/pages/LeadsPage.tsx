@@ -211,16 +211,30 @@ export function LeadsPage() {
     setError(null)
     try {
       let expectedVersion = lead.version
-      if (expectedVersion === undefined) {
+      if (typeof expectedVersion !== 'number') {
         const detail = await contactService.getLead(lead.id)
-        expectedVersion = detail.version
+        expectedVersion = typeof detail.version === 'number' ? detail.version : 1
       }
 
-      const updated = await contactService.updateLead(lead.id, {
-        expected_version: expectedVersion,
-        status: nextStatus,
-        ...(nextStatus === 'closed' ? { outcome: 'none' as const } : {}),
-      })
+      let updated: Awaited<ReturnType<typeof contactService.updateLead>>
+      try {
+        updated = await contactService.updateLead(lead.id, {
+          expected_version: expectedVersion,
+          status: nextStatus,
+          ...(nextStatus === 'closed' ? { outcome: 'none' as const } : {}),
+        })
+      } catch (firstErr) {
+        const isConflict =
+          (firstErr instanceof Error && (firstErr as { status?: number }).status === 409) ||
+          (firstErr instanceof Error && firstErr.message.toLowerCase().includes('version conflict'))
+        if (!isConflict) throw firstErr
+        const latest = await contactService.getLead(lead.id)
+        updated = await contactService.updateLead(lead.id, {
+          expected_version: typeof latest.version === 'number' ? latest.version : 1,
+          status: nextStatus,
+          ...(nextStatus === 'closed' ? { outcome: 'none' as const } : {}),
+        })
+      }
 
       setLeads((prev) =>
         prev.map((item) =>

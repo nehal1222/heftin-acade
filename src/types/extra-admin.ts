@@ -128,3 +128,15 @@ export type CreateExtraAdminUserResponse = {
   created_at: string
   updated_at: string
 }
+
+export type StaffTeachingAssignment = {
+  batchId: string
+  schedule: string
+}
+
+export type StaffFacultyMeta = {
+  qualification?: string
+  experience?: string
+  departmentName?: string
+  teachingAssignments: StaffTeachingAssignment[]
+}

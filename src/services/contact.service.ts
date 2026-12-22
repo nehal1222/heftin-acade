@@ -65,6 +65,24 @@ function normalizeAssignees(response: unknown): LeadAssignee[] {
   return result
 }
 
+function unwrapLeadDetail(raw: unknown): LeadDetail {
+  const unwrapped = unwrapApiData<unknown>(raw)
+  const record =
+    unwrapped &&
+    typeof unwrapped === 'object' &&
+    !Array.isArray(unwrapped) &&
+    'lead' in unwrapped &&
+    (unwrapped as { lead?: unknown }).lead &&
+    typeof (unwrapped as { lead?: unknown }).lead === 'object'
+      ? ((unwrapped as { lead: Record<string, unknown> }).lead)
+      : (unwrapped as Record<string, unknown>)
+
+  return {
+    ...(record as unknown as LeadDetail),
+    version: typeof record?.version === 'number' ? record.version : 1,
+  }
+}
+
 export const contactService = {
   /** POST /api/v1/contact/ -- Public lead submission */
   async submitContact(payload: ContactIn): Promise<ContactAccepted> {
@@ -133,23 +151,32 @@ export const contactService = {
   async getLead(leadId: string): Promise<LeadDetail> {
     if (isDevSession()) {
       const { devAcademyMock } = await import('./dev/academy.mock')
-      return devAcademyMock.getLead(leadId)
+      return unwrapLeadDetail(devAcademyMock.getLead(leadId))
     }
     const { data } = await api.get<unknown>(`/contact/${encodeURIComponent(leadId)}`)
-    return unwrapApiData<LeadDetail>(data)
+    return unwrapLeadDetail(data)
   },
 
   /** PATCH /api/v1/contact/{lead_id} -- Required right: platform.leads.edit */
   async updateLead(leadId: string, payload: ContactUpdate): Promise<LeadDetail> {
+    const resolvedVersion =
+      typeof payload.expected_version === 'number' && Number.isFinite(payload.expected_version)
+        ? payload.expected_version
+        : (await contactService.getLead(leadId)).version
+    const safePayload: ContactUpdate = {
+      ...payload,
+      expected_version: resolvedVersion,
+    }
+
     if (isDevSession()) {
       const { devAcademyMock } = await import('./dev/academy.mock')
-      return devAcademyMock.updateLead(leadId, payload)
+      return unwrapLeadDetail(devAcademyMock.updateLead(leadId, safePayload))
     }
     const { data } = await api.patch<unknown>(
       `/contact/${encodeURIComponent(leadId)}`,
-      payload,
+      safePayload,
     )
-    return unwrapApiData<LeadDetail>(data)
+    return unwrapLeadDetail(data)
   },
 
   /** GET /api/v1/contact/{lead_id}/activities -- Required right: platform.leads.view */
@@ -182,13 +209,22 @@ export const contactService = {
     leadId: string,
     payload: CreateLeadActivityIn,
   ): Promise<LeadActivityOut> {
+    const resolvedVersion =
+      typeof payload.expected_version === 'number' && Number.isFinite(payload.expected_version)
+        ? payload.expected_version
+        : (await contactService.getLead(leadId)).version
+    const safePayload: CreateLeadActivityIn = {
+      ...payload,
+      expected_version: resolvedVersion,
+    }
+
     if (isDevSession()) {
       const { devAcademyMock } = await import('./dev/academy.mock')
-      return devAcademyMock.createLeadActivity(leadId, payload)
+      return devAcademyMock.createLeadActivity(leadId, safePayload)
     }
     const { data } = await api.post<unknown>(
       `/contact/${encodeURIComponent(leadId)}/activities`,
-      payload,
+      safePayload,
     )
     return unwrapApiData<LeadActivityOut>(data)
   },

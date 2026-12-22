@@ -161,10 +161,11 @@ export function RolesTable({
                       )}
                     </div>
 
-                    <p className="line-clamp-1 text-xs text-muted">
-                      <span className="font-mono text-[11px]">{role.name}</span>
-                      {role.description ? ` \u00b7 ${role.description}` : ''}
-                    </p>
+                    {role.description && (
+                      <p className="line-clamp-1 text-xs text-muted">
+                        {role.description}
+                      </p>
+                    )}
                   </div>
                 </TableCell>
 

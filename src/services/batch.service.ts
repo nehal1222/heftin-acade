@@ -17,17 +17,22 @@ export type BatchInput = {
 }
 
 export const batchService = {
-  async getBatches(filters?: {
-    department_id?: string
-    is_active?: boolean
-  }): Promise<Batch[]> {
+  async getBatches(
+    filters?: {
+      department_id?: string
+      is_active?: boolean
+    },
+    orgId?: string,
+  ): Promise<Batch[]> {
     if (developmentAuthService.shouldUseLocalStore(getAccessToken())) {
       const { devAcademyMock } = await import('./dev/academy.mock')
       return devAcademyMock.listBatches(filters)
     }
 
+    const endpoint = orgId ? `/orgs/${encodeURIComponent(orgId)}/batches` : '/batches/'
+
     return listAll(async (skip, limit) => {
-      const { data } = await api.get<unknown>('/batches/', {
+      const { data } = await api.get<unknown>(endpoint, {
         params: {
           skip,
           limit,

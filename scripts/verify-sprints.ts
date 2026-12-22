@@ -1,6 +1,10 @@
 import assert from 'node:assert/strict'
 import { getApiState } from '../src/lib/api-state.ts'
-import { normalizeAuthSessionData } from '../src/lib/auth-envelope.ts'
+import {
+  normalizeAuthSessionData,
+  normalizeLoginDataOrEnvelope,
+  parseMfaLoginResponse,
+} from '../src/lib/auth-envelope.ts'
 import { getAvailableCustomModuleRights, validateCustomModuleRights } from '../src/lib/custom-module-utils.ts'
 import { ENTITLEMENT_BUNDLES } from '../src/lib/entitlement-bundles.ts'
 import { normalizeApiBaseUrl, resolveAppEnv } from '../src/lib/env.ts'
@@ -40,6 +44,13 @@ import { RevisionConflictError } from '../src/services/org-normalizers.ts'
 import { normalizeBundle, moduleBundleService } from '../src/services/module-bundle.service.ts'
 import { normalizeModuleRequest, moduleRequestService } from '../src/services/module-request.service.ts'
 import { organizationService } from '../src/services/organization.service.ts'
+import { batchAccessService } from '../src/services/batch-access.service.ts'
+import {
+  normalizeQuestionGroup,
+  normalizeQuestionRecord,
+  toSubjectCode,
+} from '../src/services/question.service.ts'
+import { devAcademyMock } from '../src/services/dev/academy.mock.ts'
 import type { AuthAccess } from '../src/types/auth.ts'
 import type { RightOut } from '../src/types/catalog.ts'
 
@@ -588,6 +599,275 @@ async function runAsyncTests() {
   assert.deepEqual(resolveActorsForRight('tests.view', { audience: 'student' }), ['Student'])
   passed += 1
   console.log('PASS  Attendance threshold colors, Super Admin audit exclusion & merged Rights Catalog actors')
+
+  // 18. Lead version conflict handling & fallback resolution in devAcademyMock
+  const leadsList = devAcademyMock.listLeads()
+  assert.ok(leadsList.items.length > 0)
+  const leadBefore = devAcademyMock.getLead(leadsList.items[0].id)
+  assert.equal(typeof leadBefore.version, 'number')
+
+  // Missing/undefined expected_version should resolve cleanly without "expected undefined" error
+  const leadAfterUndefinedVersion = devAcademyMock.updateLead(leadBefore.id, {
+    expected_version: undefined as unknown as number,
+    internal_notes: 'Updated without explicit version',
+  })
+  assert.equal(leadAfterUndefinedVersion.version, leadBefore.version + 1)
+
+  // Stale explicit expected_version should raise a 409 Error
+  let conflictStatus: number | undefined
+  try {
+    devAcademyMock.updateLead(leadBefore.id, {
+      expected_version: leadBefore.version,
+      internal_notes: 'Stale update attempt',
+    })
+  } catch (err) {
+    conflictStatus = (err as { status?: number }).status
+  }
+  assert.equal(conflictStatus, 409)
+
+  // Activity creation with undefined expected_version should succeed and bump version
+  const activity = devAcademyMock.createLeadActivity(leadBefore.id, {
+    kind: 'note',
+    text: 'Follow-up note logged',
+    expected_version: undefined as unknown as number,
+  })
+  assert.equal(activity.data.text, 'Follow-up note logged')
+  const leadAfterActivity = devAcademyMock.getLead(leadBefore.id)
+  assert.equal(leadAfterActivity.version, leadAfterUndefinedVersion.version + 1)
+  passed += 1
+  console.log('PASS  Lead version conflict handling (undefined fallback & 409 mismatch status)')
+
+  // 18. Question Bank access scoped strictly to organizations (excluded from Super Admin)
+  const superAdminWithTestRights = getSidebarGroups(
+    [RIGHTS.PLATFORM_ORGS_VIEW, RIGHTS.TESTS_PUBLISH, RIGHTS.MATERIAL_EDIT],
+    superAdminAccess,
+  ).flatMap((g) => g.items.map((i) => i.label))
+  assert.equal(superAdminWithTestRights.includes('Question Bank'), false)
+
+  const orgAdminWithTestView = getSidebarGroups([RIGHTS.TESTS_VIEW], orgAdminAccess).flatMap((g) =>
+    g.items.map((i) => i.label),
+  )
+  assert.ok(orgAdminWithTestView.includes('Question Bank'))
+
+  const facultyAccess: AuthAccess = {
+    heftin_admin: false,
+    org_admin: false,
+    student: false,
+    user: true,
+  }
+  const facultyNav = getSidebarGroups([RIGHTS.TESTS_PUBLISH], facultyAccess).flatMap((g) =>
+    g.items.map((i) => i.label),
+  )
+  assert.ok(facultyNav.includes('Question Bank'))
+
+  const studentAccess: AuthAccess = {
+    heftin_admin: false,
+    org_admin: false,
+    student: true,
+    user: true,
+  }
+  const studentNav = getSidebarGroups([RIGHTS.TESTS_VIEW, RIGHTS.MATERIAL_VIEW], studentAccess).flatMap(
+    (g) => g.items.map((i) => i.label),
+  )
+  assert.equal(studentNav.includes('Question Bank'), false)
+  passed += 1
+  console.log('PASS  Question Bank navigation scoped to organization admins & staff')
+
+  // 19. MFA login challenge / enrolment detection & session normalization
+  const parsedChallenge = parseMfaLoginResponse({
+    success: true,
+    message: 'Two-step verification required',
+    data: {
+      mfa_required: true,
+      mfa_challenge: 'chal-123',
+      mfa_enrolment_required: false,
+      enrolment_token: null,
+    },
+  })
+  assert.ok(parsedChallenge)
+  assert.equal(parsedChallenge.mfa_challenge, 'chal-123')
+  assert.equal(parsedChallenge.mfa_enrolment_required, false)
+
+  const parsedEnrolment = parseMfaLoginResponse({
+    success: true,
+    message: 'Two-step verification required',
+    data: {
+      mfa_required: true,
+      mfa_challenge: null,
+      mfa_enrolment_required: true,
+      enrolment_token: 'enrol-jwt-token',
+    },
+  })
+  assert.ok(parsedEnrolment)
+  assert.equal(parsedEnrolment.mfa_enrolment_required, true)
+  assert.equal(parsedEnrolment.enrolment_token, 'enrol-jwt-token')
+
+  const normalizedEnableSession = normalizeLoginDataOrEnvelope({
+    user: {
+      id: 'sa-1',
+      email: 'superadmin@heftinacademy.com',
+      display_name: 'Heftin Super Admin',
+      status: 'active',
+      must_change_password: false,
+      organization: null,
+    },
+    role: null,
+    scopes: [],
+    subjects: [],
+    access: superAdminAccess,
+    rights: [],
+    token: {
+      access_token: 'jwt-access',
+      refresh_token: 'jwt-refresh',
+      token_type: 'Bearer',
+      expires_in: 900,
+    },
+  })
+  assert.equal(normalizedEnableSession.user.id, 'sa-1')
+  assert.equal(normalizedEnableSession.token.access_token, 'jwt-access')
+  passed += 1
+  console.log('PASS  MFA login challenge / enrolment parsing & session normalization')
+
+  // 20. Single-org faculty profile, batch/cohort teaching & schedule isolation
+  const memStore = new Map<string, string>()
+  const prevStorage = (globalThis as { localStorage?: unknown }).localStorage
+  ;(globalThis as { localStorage?: Storage }).localStorage = {
+    get length() {
+      return memStore.size
+    },
+    clear: () => memStore.clear(),
+    getItem: (key: string) => memStore.get(key) ?? null,
+    key: (index: number) => Array.from(memStore.keys())[index] ?? null,
+    removeItem: (key: string) => {
+      memStore.delete(key)
+    },
+    setItem: (key: string, value: string) => {
+      memStore.set(key, value)
+    },
+  }
+  try {
+    // An organization with no batches must not inherit another org's batches
+    assert.deepEqual(batchAccessService.listAll('org-isolated-empty'), [])
+
+    const syncedAlpha = batchAccessService.syncWithLiveBatches(
+      [{ id: 'alpha-b1', name: 'Alpha UPSC Batch', department_id: 'd1', is_active: true }],
+      [{ id: 'd1', name: 'Polity', is_active: true }],
+      { id: 'org-alpha', name: 'Alpha Academy' },
+    )
+    assert.equal(syncedAlpha.length, 1)
+    assert.equal(syncedAlpha[0].orgId, 'org-alpha')
+    assert.equal(batchAccessService.listAll('org-beta').length, 0)
+
+    batchAccessService.saveFacultyProfile({
+      orgId: 'org-alpha',
+      userId: 'fac-alpha-1',
+      email: 'anita@alpha.edu',
+      displayName: 'Prof. Anita Rao',
+      employeeId: 'EMP-91',
+      designation: 'Teacher',
+      departmentName: 'Polity',
+      qualification: 'M.A. Political Science',
+      experience: '8 years',
+      subjects: ['Polity'],
+      teachingSchedules: { 'alpha-b1': 'Mon-Wed | 10:00 AM - 12:00 PM' },
+      updatedAt: new Date().toISOString(),
+    })
+
+    const updatedAlphaBatches = batchAccessService.setFacultyTeachingAssignments({
+      orgId: 'org-alpha',
+      faculty: {
+        id: 'fac-alpha-1',
+        email: 'anita@alpha.edu',
+        fullName: 'Prof. Anita Rao',
+        roleLabel: 'Teacher',
+        subjects: ['Polity'],
+      },
+      assignments: [{ batchId: 'alpha-b1', schedule: 'Mon-Wed | 10:00 AM - 12:00 PM' }],
+    })
+    assert.equal(updatedAlphaBatches[0].schedule, 'Mon-Wed | 10:00 AM - 12:00 PM')
+    assert.equal(updatedAlphaBatches[0].faculty[0].email, 'anita@alpha.edu')
+    assert.equal(batchAccessService.getFacultyProfiles('org-beta').length, 0)
+    assert.equal(batchAccessService.getFacultyProfiles('org-alpha').length, 1)
+
+    const unassigned = batchAccessService.saveFacultyProfile({
+      profileTitle: 'Senior CSAT Faculty',
+      assigned: false,
+      orgId: 'org-alpha',
+      userId: '',
+      email: '',
+      displayName: 'Senior CSAT Faculty',
+      designation: 'Teacher',
+      departmentName: 'Polity',
+      subjects: ['CSAT'],
+      teachingSchedules: { 'alpha-b1': 'Sat-Sun | 09:00 AM - 12:00 PM' },
+      updatedAt: new Date().toISOString(),
+    })
+    assert.equal(unassigned.assigned, false)
+    assert.ok(unassigned.profileId)
+
+    const bound = batchAccessService.assignProfileToFacultyUser({
+      orgId: 'org-alpha',
+      profileId: unassigned.profileId!,
+      user: {
+        id: 'fac-alpha-2',
+        email: 'vikram@alpha.edu',
+        display_name: 'Prof. Vikram Joshi',
+        employee_id: 'EMP-92',
+        roleLabel: 'Teacher',
+      },
+    })
+    assert.ok(bound)
+    assert.equal(bound.assigned, true)
+    assert.equal(bound.userId, 'fac-alpha-2')
+    assert.equal(batchAccessService.listAll('org-alpha')[0].faculty.some((f) => f.id === 'fac-alpha-2'), true)
+  } finally {
+    if (prevStorage === undefined) {
+      delete (globalThis as { localStorage?: unknown }).localStorage
+    } else {
+      ;(globalThis as { localStorage?: unknown }).localStorage = prevStorage
+    }
+  }
+  passed += 1
+  console.log('PASS  Single-org faculty profile, batch/cohort teaching & schedule isolation')
+
+  // 21. Question Bank OpenAPI group, question & subject-code normalization
+  assert.equal(toSubjectCode('Indian Polity'), 'indian_polity')
+  const normalizedApiQ = normalizeQuestionRecord({
+    id: 'q-api-1',
+    subject: { code: 'indian_polity', display_name: 'Indian Polity' },
+    question_type: 'long_answer_essay',
+    stem: 'Discuss cooperative federalism under the Indian Constitution.',
+    options: null,
+    rubric: 'Mention Article 280, GST Council, and Inter-State Council.',
+    difficulty: 'medium',
+    topic: 'Federalism',
+    group: { id: 'grp-1', title: 'Constitutional Design Passage' },
+    is_pyq: true,
+    pyq_exam: 'UPSC Mains',
+    pyq_year: 2024,
+  })
+  assert.ok(normalizedApiQ)
+  assert.equal(normalizedApiQ.type, 'mains_descriptive')
+  assert.equal(normalizedApiQ.subject, 'Indian Polity')
+  assert.equal(normalizedApiQ.subjectCode, 'indian_polity')
+  assert.equal(normalizedApiQ.groupId, 'grp-1')
+  assert.equal(normalizedApiQ.groupTitle, 'Constitutional Design Passage')
+  assert.equal(normalizedApiQ.modelAnswer, 'Mention Article 280, GST Council, and Inter-State Council.')
+
+  const normalizedGroup = normalizeQuestionGroup({
+    id: 'grp-1',
+    subject: { code: 'general_studies', display_name: 'General Studies' },
+    subject_code: 'general_studies',
+    title: 'Parliamentary Privileges',
+    passage: 'Sample passage text',
+    created_at: '2026-12-22T00:00:00Z',
+    updated_at: '2026-12-22T00:00:00Z',
+  })
+  assert.ok(normalizedGroup)
+  assert.equal(normalizedGroup.subject_name, 'General Studies')
+  assert.equal(normalizedGroup.title, 'Parliamentary Privileges')
+  passed += 1
+  console.log('PASS  Question Bank OpenAPI group, import/topic helpers & SubjectBrief normalization')
 }
 
 await runAsyncTests()

@@ -43,8 +43,9 @@ import {
 } from '@/lib/mobile'
 import { RIGHTS } from '@/lib/rights'
 import { academyWorkspaceService } from '@/services/academy-workspace.service'
-import { getAttendanceRateTone } from '@/services/attendance.service'
+import { attendanceService, getAttendanceRateTone } from '@/services/attendance.service'
 import { authService } from '@/services/auth.service'
+import type { AttendanceSummaryResult } from '@/types/attendance'
 
 export function SettingsPage() {
   const { user, access, hasRight, reloadMe } = useAuth()
@@ -130,7 +131,7 @@ export function SettingsPage() {
     }
   }, [user])
 
-  const attendanceSummary = useMemo(
+  const localAttendanceSummary = useMemo<AttendanceSummaryResult>(
     () =>
       canViewSelfAttendance
         ? academyWorkspaceService.getStudentAttendanceSummary({
@@ -147,6 +148,30 @@ export function SettingsPage() {
           },
     [canViewSelfAttendance, user?.id, user?.email],
   )
+  const [liveAttendanceSummary, setLiveAttendanceSummary] =
+    useState<AttendanceSummaryResult | null>(null)
+
+  useEffect(() => {
+    if (!canViewSelfAttendance) {
+      setLiveAttendanceSummary(null)
+      return
+    }
+    let active = true
+    attendanceService
+      .getStudentAttendanceSummary({
+        studentId: user?.id,
+        studentEmail: user?.email,
+      })
+      .then((res) => {
+        if (active) setLiveAttendanceSummary(res)
+      })
+      .catch(() => {})
+    return () => {
+      active = false
+    }
+  }, [canViewSelfAttendance, user?.id, user?.email])
+
+  const attendanceSummary = liveAttendanceSummary ?? localAttendanceSummary
 
   function toggleSubject(subject: string) {
     setPreferredSubjects((prev) =>

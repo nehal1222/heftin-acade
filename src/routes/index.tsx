@@ -177,14 +177,23 @@ function AdminOnlyRoute({ children }: { children: React.ReactNode }) {
 
 function StaffOrAdminRoute({ children }: { children: React.ReactNode }) {
   const { access, hasRight } = useAuth()
+  const requiredAnyRights = access.org_admin
+    ? [
+        RIGHTS.TESTS_PUBLISH,
+        RIGHTS.MATERIAL_EDIT,
+        RIGHTS.TESTS_SCHEDULE,
+        RIGHTS.TESTS_VIEW,
+        RIGHTS.MATERIAL_VIEW,
+      ]
+    : [RIGHTS.TESTS_PUBLISH, RIGHTS.MATERIAL_EDIT]
   const allowed =
-    access.heftin_admin ||
-    (!access.student &&
-      (hasRight(RIGHTS.TESTS_PUBLISH) || hasRight(RIGHTS.MATERIAL_EDIT)))
+    !access.heftin_admin &&
+    !access.student &&
+    requiredAnyRights.some((right) => hasRight(right))
   return (
     <ProtectedRoute
       allowed={allowed}
-      anyOfRights={[RIGHTS.TESTS_PUBLISH, RIGHTS.MATERIAL_EDIT]}
+      anyOfRights={requiredAnyRights}
     >
       {children}
     </ProtectedRoute>

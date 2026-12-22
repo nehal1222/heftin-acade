@@ -8,14 +8,6 @@ import { Dialog } from '@/components/ui/Dialog'
 import { FormField } from '@/components/ui/FormField'
 import { Input } from '@/components/ui/Input'
 import { Select } from '@/components/ui/Select'
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from '@/components/ui/Table'
 import { StatusPill } from '@/components/dashboard/DashboardPrimitives'
 import { getApiState, type ApiStateKind } from '@/lib/api-state'
 import { getErrorMessage } from '@/lib/axios'
@@ -48,6 +40,21 @@ function countBundleRights(moduleCodes: readonly string[], modules: readonly Mod
     }
   }
   return rightCodes.size
+}
+
+function formatModuleTitle(name: string): string {
+  const trimmed = name.trim()
+  if (!trimmed) return trimmed
+  if (trimmed.includes('_')) {
+    return trimmed
+      .split('_')
+      .filter(Boolean)
+      .map((part) => part[0].toUpperCase() + part.slice(1))
+      .join(' ')
+  }
+  return trimmed[0] === trimmed[0].toLowerCase()
+    ? trimmed[0].toUpperCase() + trimmed.slice(1)
+    : trimmed
 }
 
 function formatDate(iso: string): string {
@@ -487,170 +494,178 @@ export function ModuleBundlesPanel({
         )}
       </div>
 
-      <Card>
-        {apiState === 'loading' ? (
-          <AsyncState state="loading" />
-        ) : apiState === 'forbidden' ? (
-          <AsyncState state="forbidden" rightCode="platform.catalog.view" />
-        ) : apiState === 'error' ? (
-          <AsyncState
-            state="error"
-            title="Could not load module bundles"
-            description={loadError ?? undefined}
-            onRetry={() => void loadBundles()}
-          />
-        ) : filteredBundles.length === 0 ? (
-          <AsyncState
-            state="empty"
-            title="No module bundles found"
-            description="Adjust your role, module, status, or search filters, or create a new bundle."
-          />
-        ) : (
-          <div className="space-y-3">
-            <div className="flex items-center justify-between text-xs text-muted">
-              <span>
-                Showing {filteredBundles.length} of {total} bundle{total === 1 ? '' : 's'}
-              </span>
-            </div>
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead>Bundle</TableHead>
-                  <TableHead>Modules</TableHead>
-                  <TableHead>Actors with Access</TableHead>
-                  <TableHead>Status</TableHead>
-                  <TableHead>Updated</TableHead>
-                  <TableHead className="text-right">Actions</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {filteredBundles.map((bundle) => {
-                  const actors = resolveActorsForModules(
-                    bundle.modules.map((m) => m.code),
-                    catalogModules,
-                  )
-                  return (
-                  <TableRow key={bundle.id}>
-                    <TableCell>
-                      <p className="font-medium text-foreground-strong">{bundle.name}</p>
-                      <p className="max-w-xs truncate text-xs text-muted">
-                        {bundle.description || 'No description'}
-                      </p>
-                    </TableCell>
-                    <TableCell>
-                      <p className="text-xs font-semibold text-foreground-strong">
-                        {bundle.modules.length} module{bundle.modules.length === 1 ? '' : 's'}
-                        {catalogModules.length > 0 && (
-                          <span className="ml-1.5 font-medium text-primary">
-                            ·{' '}
-                            {countBundleRights(
-                              bundle.modules.map((m) => m.code),
-                              catalogModules,
-                            )}{' '}
-                            rights
-                          </span>
-                        )}
-                      </p>
-                      <p
-                        className="mt-0.5 max-w-xs truncate text-xs text-muted"
-                        title={bundle.modules.map((m) => m.display_name).join(', ')}
-                      >
-                        {bundle.modules.length === 0
-                          ? 'No modules'
-                          : `${bundle.modules
-                              .slice(0, 3)
-                              .map((m) => m.display_name)
-                              .join(', ')}${
-                              bundle.modules.length > 3
-                                ? ` +${bundle.modules.length - 3} more`
-                                : ''
-                            }`}
-                      </p>
-                    </TableCell>
-                    <TableCell>
-                      {actors.length === 0 ? (
-                        <span className="text-xs text-muted">—</span>
-                      ) : (
-                        <div className="flex flex-wrap gap-1">
-                          {actors.map((actor) => (
-                            <span
-                              key={actor}
-                              className="whitespace-nowrap rounded-full border border-primary/25 bg-primary-soft/30 px-2 py-0.5 text-[11px] font-medium text-primary-dark"
-                            >
-                              {actor}
-                            </span>
-                          ))}
-                        </div>
-                      )}
-                    </TableCell>
-                    <TableCell>
+      {apiState !== 'ready' || filteredBundles.length === 0 ? (
+        <Card>
+          {apiState === 'loading' ? (
+            <AsyncState state="loading" />
+          ) : apiState === 'forbidden' ? (
+            <AsyncState state="forbidden" rightCode="platform.catalog.view" />
+          ) : apiState === 'error' ? (
+            <AsyncState
+              state="error"
+              title="Could not load module bundles"
+              description={loadError ?? undefined}
+              onRetry={() => void loadBundles()}
+            />
+          ) : (
+            <AsyncState
+              state="empty"
+              title="No module bundles found"
+              description="Adjust your role, module, status, or search filters, or create a new bundle."
+            />
+          )}
+        </Card>
+      ) : (
+        <div className="space-y-3">
+          <div className="flex items-center justify-between text-xs text-muted">
+            <span>
+              Showing {filteredBundles.length} of {total} bundle{total === 1 ? '' : 's'}
+            </span>
+          </div>
+
+          <div className="grid gap-4 md:grid-cols-2">
+            {filteredBundles.map((bundle) => {
+              const actors = resolveActorsForModules(
+                bundle.modules.map((m) => m.code),
+                catalogModules,
+              )
+              const rightsCount =
+                catalogModules.length > 0
+                  ? countBundleRights(
+                      bundle.modules.map((m) => m.code),
+                      catalogModules,
+                    )
+                  : null
+
+              return (
+                <Card key={bundle.id} className="flex h-full flex-col justify-between gap-4">
+                  <div className="space-y-3">
+                    <div className="flex items-start justify-between gap-3">
+                      <div className="min-w-0">
+                        <h3 className="truncate text-base font-semibold text-foreground-strong">
+                          {bundle.name}
+                        </h3>
+                        <p className="mt-1 line-clamp-2 text-xs text-muted">
+                          {bundle.description || 'No description provided.'}
+                        </p>
+                      </div>
                       <StatusPill tone={bundle.is_active ? 'active' : 'neutral'}>
                         {bundle.is_active ? 'Active' : 'Inactive'}
                       </StatusPill>
-                    </TableCell>
-                    <TableCell className="text-xs text-muted">
-                      {formatDate(bundle.updated_at)}
-                    </TableCell>
-                    <TableCell className="text-right">
-                      <div className="flex flex-wrap items-center justify-end gap-2.5">
+                    </div>
+
+                    <div className="rounded-md border border-border bg-surface p-3 space-y-2">
+                      <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                        <span className="font-semibold text-foreground-strong">
+                          {bundle.modules.length} module{bundle.modules.length === 1 ? '' : 's'}
+                          {rightsCount !== null && (
+                            <span className="ml-1.5 font-medium text-primary">
+                              · {rightsCount} rights
+                            </span>
+                          )}
+                        </span>
+                        <span className="text-[11px] text-muted">
+                          Updated {formatDate(bundle.updated_at)}
+                        </span>
+                      </div>
+
+                      {bundle.modules.length > 0 ? (
+                        <div className="flex flex-wrap gap-1.5">
+                          {bundle.modules.slice(0, 5).map((m) => (
+                            <span
+                              key={m.code}
+                              className="rounded-md border border-border bg-card px-2 py-0.5 text-[11px] font-medium text-foreground"
+                            >
+                              {formatModuleTitle(m.display_name)}
+                            </span>
+                          ))}
+                          {bundle.modules.length > 5 && (
+                            <span className="self-center text-[11px] font-medium text-muted">
+                              +{bundle.modules.length - 5} more
+                            </span>
+                          )}
+                        </div>
+                      ) : (
+                        <p className="text-xs text-muted">No modules included</p>
+                      )}
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span className="mr-1 text-[11px] font-semibold uppercase tracking-wide text-muted">
+                        Actors:
+                      </span>
+                      {actors.length === 0 ? (
+                        <span className="text-xs text-muted">—</span>
+                      ) : (
+                        actors.map((actor) => (
+                          <span
+                            key={actor}
+                            className="whitespace-nowrap rounded-full border border-primary/25 bg-primary-soft/30 px-2.5 py-0.5 text-[11px] font-medium text-primary-dark"
+                          >
+                            {actor}
+                          </span>
+                        ))
+                      )}
+                    </div>
+                  </div>
+
+                  <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border pt-3">
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      onClick={() => void handleInspectBundle(bundle)}
+                      title="Inspect bundle"
+                    >
+                      <Eye size={13} className="mr-1.5" />
+                      View
+                    </Button>
+
+                    {canEdit && (
+                      <div className="flex flex-wrap items-center gap-2">
                         <Button
                           type="button"
-                          variant="ghost"
+                          variant="outline"
                           size="sm"
-                          onClick={() => void handleInspectBundle(bundle)}
-                          title="Inspect bundle"
+                          onClick={() => openEditModal(bundle)}
+                          title="Edit bundle"
                         >
-                          <Eye size={13} className="mr-1.5" />
-                          View
+                          <Pencil size={13} className="mr-1.5" />
+                          Edit
                         </Button>
-                        {canEdit && (
-                          <>
-                            <Button
-                              type="button"
-                              variant="outline"
-                              size="sm"
-                              onClick={() => openEditModal(bundle)}
-                              title="Edit bundle"
-                            >
-                              <Pencil size={13} className="mr-1.5" />
-                              Edit
-                            </Button>
-                            <Button
-                              type="button"
-                              variant="outline"
-                              size="sm"
-                              onClick={() => {
-                                setCopyTarget(bundle)
-                                setCopyName(`${bundle.name} Copy`)
-                                setCopyError(null)
-                              }}
-                              title="Copy bundle"
-                            >
-                              <Copy size={13} className="mr-1.5" />
-                              Copy
-                            </Button>
-                            <Button
-                              type="button"
-                              variant="outline"
-                              size="sm"
-                              disabled={togglingId === bundle.id}
-                              onClick={() => void handleToggleActive(bundle)}
-                            >
-                              <Power size={13} className="mr-1.5" />
-                              {bundle.is_active ? 'Deactivate' : 'Activate'}
-                            </Button>
-                          </>
-                        )}
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          onClick={() => {
+                            setCopyTarget(bundle)
+                            setCopyName(`${bundle.name} Copy`)
+                            setCopyError(null)
+                          }}
+                          title="Copy bundle"
+                        >
+                          <Copy size={13} className="mr-1.5" />
+                          Copy
+                        </Button>
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          disabled={togglingId === bundle.id}
+                          onClick={() => void handleToggleActive(bundle)}
+                        >
+                          <Power size={13} className="mr-1.5" />
+                          {bundle.is_active ? 'Deactivate' : 'Activate'}
+                        </Button>
                       </div>
-                    </TableCell>
-                  </TableRow>
-                  )
-                })}
-              </TableBody>
-            </Table>
+                    )}
+                  </div>
+                </Card>
+              )
+            })}
           </div>
-        )}
-      </Card>
+        </div>
+      )}
 
       {/* Bundle Detail Dialog (GET /module-bundles/{bundle_id}) */}
       <Dialog
@@ -674,7 +689,6 @@ export function ModuleBundlesPanel({
               <p className="text-xs text-muted">
                 {detailBundle.description || 'No description provided.'}
               </p>
-              <p className="font-mono text-[11px] text-muted">ID: {detailBundle.id}</p>
             </div>
             <div>
               <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-muted">
@@ -706,9 +720,8 @@ export function ModuleBundlesPanel({
                       key={m.code}
                       className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-border bg-card px-2.5 py-1.5 text-xs"
                     >
-                      <span className="flex items-center gap-1.5 text-foreground">
-                        <span className="font-medium">{m.display_name}</span>
-                        <span className="font-mono text-[10px] text-muted">{m.code}</span>
+                      <span className="font-medium text-foreground">
+                        {formatModuleTitle(m.display_name)}
                       </span>
                       <span className="text-[11px] text-muted">
                         {moduleActors.join(', ')}

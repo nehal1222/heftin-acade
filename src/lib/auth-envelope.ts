@@ -11,6 +11,7 @@ import type {
   AuthTokenResponse,
   AuthUser,
   LogoutRequest,
+  MfaLoginChallengeData,
 } from '@/types/auth'
 
 type LooseRecord = Record<string, unknown>;
@@ -320,6 +321,39 @@ export function normalizeLoginEnvelope(
       token,
     },
   };
+}
+
+export function parseMfaLoginResponse(raw: unknown): MfaLoginChallengeData | null {
+  const root = isRecord(raw) ? raw : {};
+  if (root.success === false) return null;
+  const source = isRecord(root.data) ? root.data : root;
+  if (source.mfa_required !== true) return null;
+
+  return {
+    mfa_required: true,
+    mfa_challenge: typeof source.mfa_challenge === 'string' ? source.mfa_challenge : null,
+    mfa_enrolment_required: Boolean(source.mfa_enrolment_required),
+    enrolment_token: typeof source.enrolment_token === 'string' ? source.enrolment_token : null,
+    message: typeof root.message === 'string' ? root.message : undefined,
+  };
+}
+
+export function normalizeLoginDataOrEnvelope(
+  raw: unknown,
+  fallback?: Partial<AuthSessionData>
+): AuthLoginPayload {
+  const root = isRecord(raw) ? raw : {};
+  if (typeof root.success === 'boolean') {
+    return normalizeLoginEnvelope(root, fallback).data;
+  }
+  return normalizeLoginEnvelope(
+    {
+      success: true,
+      message: 'OK',
+      data: raw,
+    },
+    fallback,
+  ).data;
 }
 
 export function buildLogoutPayload(refreshToken: string): LogoutRequest {

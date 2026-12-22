@@ -1,12 +1,15 @@
 import { createContext } from 'react'
 import type {
   AuthAccess,
+  AuthContextLoginResult,
+  AuthLoginPayload,
   AuthRightGroup,
   AuthRole,
   AuthScope,
   AuthSubject,
   AuthUser,
   LoginCredentials,
+  MfaVerifyRequest,
   RightCode,
 } from '@/types/auth'
 
@@ -24,7 +27,9 @@ export interface AuthContextValue {
   sessionError: string | null
   sessionWarning: string | null
   passwordChangeRequired: boolean
-  login: (credentials: LoginCredentials, rememberMe?: boolean) => Promise<AuthUser>
+  login: (credentials: LoginCredentials, rememberMe?: boolean) => Promise<AuthContextLoginResult>
+  verifyMfa: (payload: MfaVerifyRequest, rememberMe?: boolean) => Promise<AuthUser>
+  completeMfaSession: (loginData: AuthLoginPayload, rememberMe?: boolean) => Promise<AuthUser>
   logout: () => Promise<void>
   refreshSession: () => Promise<void>
   reloadMe: () => Promise<AuthUser | null>

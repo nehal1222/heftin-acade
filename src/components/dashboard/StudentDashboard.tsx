@@ -36,17 +36,22 @@ import {
 } from '@/lib/exam-timer'
 import { getCeilingTier, RIGHTS } from '@/lib/rights'
 import { academyWorkspaceService } from '@/services/academy-workspace.service'
-import { getAttendanceRateTone } from '@/services/attendance.service'
+import { attendanceService, getAttendanceRateTone } from '@/services/attendance.service'
 import { batchAccessService } from '@/services/batch-access.service'
 import { dashboardService } from '@/services/dashboard.service'
+import { learningService } from '@/services/learning.service'
 import { formatFileSize, materialService } from '@/services/material.service'
+import { meService, type MyClass } from '@/services/me.service'
+import type { AttendanceSummaryResult } from '@/types/attendance'
 import type {
   PrelimsAttemptRecord,
   PrelimsAttemptResult,
   PrelimsExam,
+  PrelimsQuestion,
   StudentStudyGoal,
   StudyMaterialItem,
 } from '@/types/dashboard'
+import type { LearningTest } from '@/types/learning'
 type StudentTab = 'exams' | 'mains' | 'materials' | 'batches' | 'performance' | 'pyqs'
 
 function formatClock(totalSeconds: number): string {
@@ -65,7 +70,7 @@ export function StudentDashboard() {
   const canTakePrelims = hasRight(RIGHTS.TESTS_VIEW)
   const canViewMaterials = hasRight(RIGHTS.MATERIAL_VIEW)
 
-  const attendanceSummary = useMemo(
+  const localAttendanceSummary = useMemo<AttendanceSummaryResult>(
     () =>
       academyWorkspaceService.getStudentAttendanceSummary({
         studentId: user?.id,
@@ -73,13 +78,48 @@ export function StudentDashboard() {
       }),
     [user?.id, user?.email],
   )
+  const [liveAttendanceSummary, setLiveAttendanceSummary] =
+    useState<AttendanceSummaryResult | null>(null)
+  const attendanceSummary = liveAttendanceSummary ?? localAttendanceSummary
 
   const [tab, setTab] = useState<StudentTab>('exams')
-  const [batchAccessTick, setBatchAccessTick] = useState(0)
+  const [myClasses, setMyClasses] = useState<MyClass[]>([])
+  const [testVersionMap, setTestVersionMap] = useState<Record<string, number>>({})
+  const [startingExamId, setStartingExamId] = useState<string | null>(null)
+  const [attemptError, setAttemptError] = useState<string | null>(null)
   const [openAddBatch, setOpenAddBatch] = useState(false)
 
+  useEffect(() => {
+    let active = true
+    if (!isIndividual) {
+      attendanceService
+        .getStudentAttendanceSummary({
+          studentId: user?.id,
+          studentEmail: user?.email,
+        })
+        .then((res) => {
+          if (active) setLiveAttendanceSummary(res)
+        })
+        .catch(() => {})
+      meService
+        .getMyClasses({
+          userId: user?.id,
+          email: user?.email,
+          orgId: user?.organization?.id,
+          orgName: user?.organization?.display_name || user?.organization?.name,
+          isStudent: true,
+        })
+        .then((res) => {
+          if (active) setMyClasses(res.items)
+        })
+        .catch(() => {})
+    }
+    return () => {
+      active = false
+    }
+  }, [isIndividual, user?.id, user?.email, user?.organization?.id, user?.organization?.display_name, user?.organization?.name])
+
   const studentBatches = useMemo(() => {
-    void batchAccessTick
     return isIndividual
       ? []
       : batchAccessService.getForStudent({
@@ -90,7 +130,6 @@ export function StudentDashboard() {
           orgName: user?.organization?.display_name || user?.organization?.name,
         })
   }, [
-    batchAccessTick,
     isIndividual,
     user?.id,
     user?.email,
@@ -105,6 +144,47 @@ export function StudentDashboard() {
       isIndividual || user?.access?.heftin_admin ? undefined : tenantOrgId,
     ),
   )
+
+  useEffect(() => {
+    if (!canTakePrelims) return
+    let active = true
+    learningService
+      .listTests(isIndividual || user?.access?.heftin_admin ? undefined : tenantOrgId)
+      .then((page) => {
+        if (!active || page.items.length === 0) return
+        const versions: Record<string, number> = {}
+        page.items.forEach((t: LearningTest) => {
+          versions[t.test_id] = t.version
+        })
+        setTestVersionMap(versions)
+        setExams((prev) => {
+          const existingIds = new Set(prev.map((item) => item.id))
+          const extras: PrelimsExam[] = page.items
+            .filter((t) => !existingIds.has(t.test_id))
+            .map((t) => ({
+              id: t.test_id,
+              orgId: tenantOrgId,
+              title: t.title,
+              subject: t.subject_code ? t.subject_code.replace(/_/g, ' ') : 'General Studies',
+              durationMinutes: t.duration_minutes,
+              marksPerQuestion: 2,
+              negativeMark: 0.66,
+              scheduledFor: t.opens_at.slice(0, 10),
+              startAt: t.opens_at,
+              status:
+                t.attempt_status === 'submitted' || t.results_released
+                  ? 'completed'
+                  : 'available',
+              questions: [],
+            }))
+          return extras.length > 0 ? [...prev, ...extras] : prev
+        })
+      })
+      .catch(() => {})
+    return () => {
+      active = false
+    }
+  }, [canTakePrelims, isIndividual, user?.access?.heftin_admin, tenantOrgId])
   const [attempts, setAttempts] = useState<PrelimsAttemptRecord[]>(() =>
     dashboardService.getStudentAttemptHistory(),
   )
@@ -148,14 +228,52 @@ export function StudentDashboard() {
   const [secondsLeft, setSecondsLeft] = useState(0)
   const [result, setResult] = useState<PrelimsAttemptResult | null>(null)
 
-  function startExam(exam: PrelimsExam) {
-    if (exam.questions.length === 0) return
-    setActiveExam(exam)
-    setQuestionIndex(0)
-    setAnswers({})
-    setFlaggedIds(new Set())
-    setSecondsLeft(exam.durationMinutes * 60)
-    setResult(null)
+  async function startExam(exam: PrelimsExam) {
+    if (startingExamId) return
+    setAttemptError(null)
+    setStartingExamId(exam.id)
+    try {
+      const version = testVersionMap[exam.id] ?? 1
+      let launchExam = exam
+      try {
+        const attempt = await learningService.startAttempt(exam.id, version)
+        const remoteQuestions: PrelimsQuestion[] = attempt.sections.flatMap((section) =>
+          section.questions.map((q, idx) => ({
+            id: q.question_id || q.id || `${exam.id}-q-${idx}`,
+            subject: section.title || exam.subject,
+            prompt: q.stem || q.prompt || `Question ${idx + 1}`,
+            options: Array.isArray(q.options)
+              ? q.options.map((opt) =>
+                  typeof opt === 'string'
+                    ? opt
+                    : opt.text || opt.label || opt.value || 'Option',
+                )
+              : [],
+            correctIndex: 0,
+            explanation: '',
+          })),
+        )
+        if (launchExam.questions.length === 0 && remoteQuestions.length > 0) {
+          launchExam = { ...exam, questions: remoteQuestions }
+        }
+      } catch (err) {
+        if (launchExam.questions.length === 0) {
+          setAttemptError(
+            err instanceof Error ? err.message : 'Unable to start this assigned test right now.',
+          )
+          return
+        }
+      }
+      if (launchExam.questions.length === 0) return
+      setActiveExam(launchExam)
+      setQuestionIndex(0)
+      setAnswers({})
+      setFlaggedIds(new Set())
+      setSecondsLeft(launchExam.durationMinutes * 60)
+      setResult(null)
+    } finally {
+      setStartingExamId(null)
+    }
   }
 
   const submitExam = useCallback(
@@ -406,6 +524,11 @@ export function StudentDashboard() {
                   }
                 />
 
+                {attemptError && (
+                  <Alert variant="error" onDismiss={() => setAttemptError(null)}>
+                    {attemptError}
+                  </Alert>
+                )}
                 {!canTakePrelims ? (
                   <AsyncState state="forbidden" description="Your account does not hold tests.view." />
                 ) : filteredExams.length === 0 ? (
@@ -463,8 +586,12 @@ export function StudentDashboard() {
                               <Button
                                 size="sm"
                                 variant={effectiveStatus === 'available' ? 'primary' : 'outline'}
-                                disabled={exam.questions.length === 0 || effectiveStatus === 'upcoming'}
-                                onClick={() => startExam(exam)}
+                                loading={startingExamId === exam.id}
+                                disabled={
+                                  (exam.questions.length === 0 && !testVersionMap[exam.id]) ||
+                                  effectiveStatus === 'upcoming'
+                                }
+                                onClick={() => void startExam(exam)}
                               >
                                 {effectiveStatus === 'completed'
                                   ? 'Reattempt'
@@ -516,6 +643,80 @@ export function StudentDashboard() {
               )}
             </div>
           )}
+
+          {tab === 'mains' && canTakePrelims && <MainsExamWorkspace />}
+
+          {tab === 'batches' && !isIndividual && (
+            <Card className="space-y-4">
+              <SectionHeader
+                title="My enrolled classes & batches"
+                description="Cohort schedule, assigned subjects, and teaching faculty."
+              />
+              {myClasses.length === 0 && studentBatches.length === 0 ? (
+                <AsyncState
+                  state="empty"
+                  title="No classes assigned yet"
+                  description={
+                    openAddBatch
+                      ? 'Contact your organization administrator to enroll in a cohort.'
+                      : 'Once enrolled in a batch, your subjects and teachers appear here.'
+                  }
+                />
+              ) : (
+                <div className="grid gap-4 md:grid-cols-2">
+                  {(myClasses.length > 0
+                    ? myClasses.map((cls) => ({
+                        id: cls.id,
+                        name: cls.name,
+                        department: cls.department,
+                        subjects: cls.subjects ?? [],
+                        teachers: cls.teachers ?? [],
+                      }))
+                    : studentBatches.map((b) => ({
+                        id: b.batchId,
+                        name: b.batchName,
+                        department: b.departmentName,
+                        subjects: Array.from(
+                          new Set(b.faculty.flatMap((f) => f.subjects ?? [])),
+                        ),
+                        teachers: b.faculty.map((f) => f.fullName),
+                      }))
+                  ).map((item) => (
+                    <div
+                      key={item.id}
+                      className="space-y-2 rounded-lg border border-border bg-surface p-4"
+                    >
+                      <div className="flex items-start justify-between gap-2">
+                        <div>
+                          <p className="text-sm font-semibold text-foreground-strong">
+                            {item.name}
+                          </p>
+                          <p className="text-xs text-muted">
+                            {item.department || 'General Cohort'}
+                          </p>
+                        </div>
+                        <StatusPill tone="active">Enrolled</StatusPill>
+                      </div>
+                      {item.subjects.length > 0 && (
+                        <p className="text-xs text-foreground">
+                          <span className="font-semibold">Subjects:</span>{' '}
+                          {item.subjects.join(', ')}
+                        </p>
+                      )}
+                      {item.teachers.length > 0 && (
+                        <p className="text-xs text-muted">
+                          <span className="font-semibold text-foreground">Faculty:</span>{' '}
+                          {item.teachers.join(', ')}
+                        </p>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              )}
+            </Card>
+          )}
+
+          {tab === 'pyqs' && (canTakePrelims || canViewMaterials) && <PyqExplorer compact />}
 
           {tab === 'materials' && canViewMaterials && (
             <Card className="space-y-4">

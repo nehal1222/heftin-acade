@@ -1886,7 +1886,11 @@ export const devAcademyMock = {
 
   getLead(leadId: string): LeadDetail {
     const leads = readStore<LeadDetail[]>('leads', DEFAULT_LEADS)
-    return leads.find((l) => l.id === leadId) ?? leads[0]
+    const found = leads.find((l) => l.id === leadId) ?? leads[0]
+    return {
+      ...found,
+      version: typeof found.version === 'number' ? found.version : 1,
+    }
   },
 
   createLead(payload: ContactIn): ContactAccepted {
@@ -1941,10 +1945,15 @@ export const devAcademyMock = {
     const next = leads.map((l) => {
       if (l.id !== leadId) return l
       const currentVersion = typeof l.version === 'number' ? l.version : 1
-      if (payload.expected_version !== currentVersion) {
-        throw new Error(
+      if (
+        typeof payload.expected_version === 'number' &&
+        payload.expected_version !== currentVersion
+      ) {
+        const conflictErr = new Error(
           `Lead version conflict: expected ${payload.expected_version}, current is ${currentVersion}. Reload and retry.`,
-        )
+        ) as Error & { status?: number }
+        conflictErr.status = 409
+        throw conflictErr
       }
       const nextStatus = payload.status ?? l.status
       if (nextStatus !== l.status) {
@@ -1993,10 +2002,15 @@ export const devAcademyMock = {
       throw new Error('Lead not found.')
     }
     const currentVersion = typeof target.version === 'number' ? target.version : 1
-    if (payload.expected_version !== currentVersion) {
-      throw new Error(
+    if (
+      typeof payload.expected_version === 'number' &&
+      payload.expected_version !== currentVersion
+    ) {
+      const conflictErr = new Error(
         `Lead version conflict: expected ${payload.expected_version}, current is ${currentVersion}. Reload and retry.`,
-      )
+      ) as Error & { status?: number }
+      conflictErr.status = 409
+      throw conflictErr
     }
 
     writeStore(

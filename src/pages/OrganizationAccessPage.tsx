@@ -317,7 +317,7 @@ export function OrganizationAccessPage() {
             {hasConflict && (
               <Button variant="outline" size="sm" onClick={() => void loadOrganizationTwin()}>
                 <RefreshCw size={14} className="mr-1.5" />
-                Reload Latest Revision
+                Reload Latest Data
               </Button>
             )}
           </div>
@@ -478,8 +478,14 @@ export function OrganizationAccessPage() {
                         <p className="font-semibold">
                           Unticking will remove this module from every role and custom module built on it.
                         </p>
-                        <p className="mt-0.5 font-mono text-[11px]">
-                          Unticked: {untickedActiveCodes.join(', ')}
+                        <p className="mt-0.5 text-xs">
+                          Unticked:{' '}
+                          {untickedActiveCodes
+                            .map((code) => {
+                              const all = [...groupedModules.subjects, ...groupedModules.capabilities]
+                              return all.find((m) => m.code === code)?.displayName ?? code
+                            })
+                            .join(', ')}
                         </p>
                       </div>
                     </div>
@@ -496,12 +502,9 @@ export function OrganizationAccessPage() {
                             key={mod.code}
                             className="flex cursor-pointer items-center justify-between px-3.5 py-2.5 hover:bg-card"
                           >
-                            <div>
-                              <p className="text-sm font-medium text-foreground">
-                                {mod.displayName}
-                              </p>
-                              <p className="font-mono text-[11px] text-muted">{mod.code}</p>
-                            </div>
+                            <span className="text-sm font-medium text-foreground">
+                              {mod.displayName}
+                            </span>
                             <input
                               type="checkbox"
                               checked={selectedCodes.includes(mod.code)}
@@ -523,12 +526,9 @@ export function OrganizationAccessPage() {
                             key={mod.code}
                             className="flex cursor-pointer items-center justify-between px-3.5 py-2.5 hover:bg-card"
                           >
-                            <div>
-                              <p className="text-sm font-medium text-foreground">
-                                {mod.displayName}
-                              </p>
-                              <p className="font-mono text-[11px] text-muted">{mod.code}</p>
-                            </div>
+                            <span className="text-sm font-medium text-foreground">
+                              {mod.displayName}
+                            </span>
                             <input
                               type="checkbox"
                               checked={selectedCodes.includes(mod.code)}

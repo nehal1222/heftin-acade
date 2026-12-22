@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
-import { BookOpen, CheckCircle2, Plus, Search, SlidersHorizontal } from 'lucide-react'
+import { CheckCircle2, Plus, Search, SlidersHorizontal } from 'lucide-react'
 import { Alert } from '@/components/ui/Alert'
 import { AsyncState } from '@/components/ui/AsyncState'
 import { Button } from '@/components/ui/Button'
@@ -30,11 +30,11 @@ import { getApiState, type ApiStateKind } from '@/lib/api-state'
 import { getErrorMessage, getFieldErrors } from '@/lib/axios'
 import { ROUTES } from '@/lib/constants'
 import { RIGHTS } from '@/lib/rights'
-import { academyWorkspaceService } from '@/services/academy-workspace.service'
 import { contactService } from '@/services/contact.service'
 import { dashboardService } from '@/services/dashboard.service'
 import { moduleBundleService } from '@/services/module-bundle.service'
 import { moduleRequestService } from '@/services/module-request.service'
+import { opsService, type OpsStatusSnapshot } from '@/services/ops.service'
 import { organizationService } from '@/services/organization.service'
 import type { ContactStatus } from '@/types/contact'
 import type { SuperAdminOverviewData } from '@/types/dashboard'
@@ -71,6 +71,7 @@ export function SuperAdminDashboard() {
   const [data, setData] = useState<SuperAdminOverviewData | null>(null)
   const [openRequestCount, setOpenRequestCount] = useState<number | null>(null)
   const [bundleCount, setBundleCount] = useState<number | null>(null)
+  const [opsStatus, setOpsStatus] = useState<OpsStatusSnapshot | null>(null)
   const [state, setState] = useState<ApiStateKind | 'ready'>('loading')
   const [error, setError] = useState<string | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
@@ -98,30 +99,11 @@ export function SuperAdminDashboard() {
     admin_password: '',
   })
 
-  const questions = useMemo(() => academyWorkspaceService.listQuestions(), [])
-  const examCount = useMemo(() => dashboardService.getPrelimsExams().length, [])
-
-  const questionStats = useMemo(() => {
-    const prelims = questions.filter((q) => q.type === 'prelims_mcq').length
-    const mains = questions.filter((q) => q.type === 'mains_descriptive').length
-    const pyqs = questions.filter((q) => Boolean(q.isPyq)).length
-    const subjectMap = new Map<string, number>()
-    for (const q of questions) {
-      const subject = q.subject.trim() || 'General'
-      subjectMap.set(subject, (subjectMap.get(subject) ?? 0) + 1)
-    }
-    const bySubject = Array.from(subjectMap.entries())
-      .map(([subject, count]) => ({ subject, count }))
-      .sort((a, b) => b.count - a.count)
-      .slice(0, 6)
-    return { total: questions.length, prelims, mains, pyqs, bySubject }
-  }, [questions])
-
   const load = useCallback(async () => {
     setState('loading')
     setError(null)
     try {
-      const [overview, requestsPage, bundlesPage] = await Promise.all([
+      const [overview, requestsPage, bundlesPage, healthSnapshot] = await Promise.all([
         dashboardService.loadSuperAdminOverview(rights),
         canReviewRequests
           ? moduleRequestService
@@ -133,10 +115,12 @@ export function SuperAdminDashboard() {
               .listBundles({ is_active: true, limit: 1 })
               .catch(() => null)
           : Promise.resolve(null),
+        opsService.checkAll().catch(() => null),
       ])
       setData(overview)
       if (requestsPage) setOpenRequestCount(requestsPage.total)
       if (bundlesPage) setBundleCount(bundlesPage.total)
+      if (healthSnapshot) setOpsStatus(healthSnapshot)
       setState('ready')
     } catch (err) {
       const apiState = getApiState(err)
@@ -237,7 +221,7 @@ export function SuperAdminDashboard() {
     try {
       const detail = await contactService.getLead(leadId)
       const updated = await contactService.updateLead(leadId, {
-        expected_version: detail.version,
+        expected_version: typeof detail.version === 'number' ? detail.version : 1,
         status,
         ...(status === 'closed' ? { outcome: 'none' as const } : {}),
       })
@@ -289,31 +273,21 @@ export function SuperAdminDashboard() {
       <WorkspaceHeader
         initials="SA"
         title="Platform Administration"
-        subtitle="Overview of provisioned organizations and question bank statistics."
+        subtitle="Overview of provisioned organizations, requests, and platform operations."
         actions={
-          <>
+          canManagePlatform ? (
             <Button
-              variant="outline"
               size="sm"
-              onClick={() => navigate(ACADEMY_ROUTES.QUESTION_BANK)}
+              onClick={() => {
+                setCreateError(null)
+                setCreateFieldErrors({})
+                setCreateOpen(true)
+              }}
             >
-              <BookOpen size={14} className="mr-1.5" />
-              Question Bank
+              <Plus size={14} className="mr-1.5" />
+              New Organization
             </Button>
-            {canManagePlatform && (
-              <Button
-                size="sm"
-                onClick={() => {
-                  setCreateError(null)
-                  setCreateFieldErrors({})
-                  setCreateOpen(true)
-                }}
-              >
-                <Plus size={14} className="mr-1.5" />
-                New Organization
-              </Button>
-            )}
-          </>
+          ) : undefined
         }
       />
 
@@ -335,14 +309,14 @@ export function SuperAdminDashboard() {
           hint={`${activeOrgs} active \u00b7 ${inactiveOrgs} inactive`}
         />
         <MetricCard
-          label="Question Bank"
-          value={questionStats.total}
-          hint={`${questionStats.prelims} Prelims \u00b7 ${questionStats.mains} Mains`}
+          label="Open Requests"
+          value={openRequestCount === null ? '\u2014' : openRequestCount}
+          hint="Pending module requests"
         />
         <MetricCard
-          label="Exams & PYQs"
-          value={examCount}
-          hint={`${questionStats.pyqs} PYQ tagged items`}
+          label="Active Bundles"
+          value={bundleCount === null ? '\u2014' : bundleCount}
+          hint="Published rights presets"
         />
         <MetricCard
           label="Inbound Leads"
@@ -355,6 +329,25 @@ export function SuperAdminDashboard() {
 
       {tab === 'overview' && (
         <div className="space-y-6">
+          {opsStatus && (
+            <Card className="flex flex-wrap items-center justify-between gap-3 py-3">
+              <div>
+                <p className="text-xs font-semibold text-foreground-strong">
+                  Platform Service Health ({opsStatus.mode === 'live' ? 'Live Backend' : 'Local Preview'})
+                </p>
+                <p className="text-[11px] text-muted">
+                  Liveness and readiness probes across API and core runtime endpoints.
+                </p>
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                {[opsStatus.apiHealth, opsStatus.rootHealth, opsStatus.readiness].map((probe) => (
+                  <StatusPill key={probe.endpoint} tone={probe.ok ? 'active' : 'warning'}>
+                    {probe.endpoint}: {probe.ok ? 'OK' : probe.status ?? 'Down'}
+                  </StatusPill>
+                ))}
+              </div>
+            </Card>
+          )}
           {(canReviewRequests || canManagePlatform) && (
             <div className="grid gap-3 sm:grid-cols-2">
               {canReviewRequests && (
@@ -397,40 +390,6 @@ export function SuperAdminDashboard() {
               )}
             </div>
           )}
-
-          <Card className="space-y-4">
-            <SectionHeader
-              title="Question bank breakdown"
-              description="Distribution across Prelims MCQs, Mains subjective items, and top subjects."
-              action={
-                <Link
-                  to={ACADEMY_ROUTES.QUESTION_BANK}
-                  className="text-xs font-semibold text-primary hover:underline"
-                >
-                  Open question bank
-                </Link>
-              }
-            />
-            {questionStats.bySubject.length === 0 ? (
-              <p className="text-xs text-muted">No questions added yet.</p>
-            ) : (
-              <div className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
-                {questionStats.bySubject.map((item) => (
-                  <div
-                    key={item.subject}
-                    className="flex items-center justify-between rounded-md border border-border bg-surface px-3.5 py-2.5 text-xs"
-                  >
-                    <span className="truncate font-medium text-foreground-strong">
-                      {item.subject}
-                    </span>
-                    <span className="shrink-0 font-semibold tabular-nums text-primary-dark">
-                      {item.count} {item.count === 1 ? 'item' : 'items'}
-                    </span>
-                  </div>
-                ))}
-              </div>
-            )}
-          </Card>
 
           <Card className="space-y-4">
             <SectionHeader

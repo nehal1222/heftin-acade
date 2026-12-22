@@ -744,6 +744,7 @@ function getAccounts(allowDevFallback = false): DevelopmentAccount[] {
 
 function findAccountByToken(token: string | null | undefined, prefix: string) {
   if (!token?.startsWith(prefix)) return undefined
+  if (!isEnabled()) return undefined
   const userId = token.slice(prefix.length)
   return getAccounts(true).find((account) => account.user.id === userId)
 }
@@ -812,6 +813,7 @@ export const developmentAuthService = {
     const aliasMap: Record<string, DemoRoleKey> = {
       'superadmin@example.com': 'super_admin',
       'admin@example.com': 'org_admin',
+      'local.admin@example.com': 'org_admin',
       'faculty@example.com': 'faculty',
       'student@example.com': 'student',
       'individual@example.com': 'individual',

@@ -327,7 +327,7 @@ export function AddAcademyPage() {
                     />
                     <div className="min-w-0">
                       <p className="text-sm font-medium text-foreground-strong">{mod.display_name}</p>
-                      <p className="text-[11px] capitalize text-muted">{mod.kind} · {mod.code}</p>
+                      <p className="text-[11px] capitalize text-muted">{mod.kind}</p>
                     </div>
                   </label>
                 )
