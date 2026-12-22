@@ -10,5 +10,6 @@ export const ACADEMY_ROUTES = {
   MODULE_REQUESTS: '/module-requests',
   ANALYTICS: '/analytics',
   ACTIVITY: '/activity',
+  PLANS: '/platform/plans',
   SETTINGS: '/settings',
 } as const

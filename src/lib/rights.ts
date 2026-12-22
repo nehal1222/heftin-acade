@@ -54,6 +54,9 @@ export const RIGHTS = {
   PLATFORM_LEADS_VIEW: 'platform.leads.view',
   PLATFORM_LEADS_EDIT: 'platform.leads.edit',
   PLATFORM_LEADS_ERASE: 'platform.leads.erase',
+  PLATFORM_PLANS_VIEW: 'platform.plans.view',
+  PLATFORM_PLANS_EDIT: 'platform.plans.edit',
+  ORG_PROFILE_VIEW: 'org.profile.view',
 
 } as const satisfies Record<string, RightCode>
 
@@ -393,6 +396,24 @@ export const RIGHT_SPECIFICATIONS: Record<string, RightSpecification> = {
     label: 'Erase Lead Records',
     description: 'Permanently delete institutional lead contact records for compliance.',
     audiences: ['super_admin'],
+  },
+  'platform.plans.view': {
+    code: 'platform.plans.view',
+    label: 'View Plans',
+    description: 'View and inspect platform subscription plans.',
+    audiences: ['super_admin'],
+  },
+  'platform.plans.edit': {
+    code: 'platform.plans.edit',
+    label: 'Manage Plans',
+    description: 'Create plans, create plan versions, and activate plans.',
+    audiences: ['super_admin'],
+  },
+    'org.profile.view': {
+    code: 'org.profile.view',
+    label: 'View Organization Profile',
+    description: 'View the organization profile, current subscription plan, feature limits and usage.',
+    audiences: ['org_admin'],
   },
 }
 

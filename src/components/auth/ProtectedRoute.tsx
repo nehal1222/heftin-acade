@@ -60,8 +60,9 @@ export function ProtectedRoute({
     !allowed ||
     (requiredRight !== undefined && !isOrgAdminBypass && !hasRight(requiredRight)) ||
     (requiredRights?.some((right) => !hasRight(right)) ?? false)
-    || (anyOfRights !== undefined && !anyOfRights.some((right) => hasRight(right)))
-
+    || (anyOfRights !== undefined &&
+  !isOrgAdminBypass &&
+  !anyOfRights.some((right) => hasRight(right)))
   if (missingRequiredRight) {
     const blockedView = getBlockedView({
       isHeftinAdmin: access.heftin_admin,

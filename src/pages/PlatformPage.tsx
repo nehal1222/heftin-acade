@@ -37,6 +37,7 @@ import {
 } from '@/services/organization.service'
 import { catalogService } from '@/services/catalog.service'
 import { moduleBundleService } from '@/services/module-bundle.service'
+import { planService } from '@/services/plan.service'
 import { resolveModuleGroups } from '@/services/org-normalizers'
 import { getErrorMessage, getFieldErrors } from '@/lib/axios'
 import {
@@ -59,6 +60,7 @@ import {
 } from '@/types/organization'
 import type { ModuleOut } from '@/types/catalog'
 import type { BundleOut } from '@/types/module-bundle'
+import type { Plan, SubscriptionOut, FeatureLimits, SubscriptionPayload } from '@/types/plans'
 import { ROUTES } from '@/lib/constants'
 import { RIGHTS } from '@/lib/rights'
 
@@ -67,6 +69,10 @@ const UNTICK_WARNING_MESSAGE =
 
 const REVISION_CONFLICT_MESSAGE =
   'Another admin updated this ceiling (409 revision_conflict). Reload the latest revision before saving.'
+
+const MAX_FEATURE_LIMIT = 1_000_000_000
+const ALLOWED_TEST_KINDS = ['sample', 'combined', 'mock'] as const
+const ALLOWED_PROCTORING_LEVELS = ['none', 'basic', 'strict', 'webcam'] as const
 
 export function PlatformPage() {
   const { access, hasAllRights, hasRight } = useAuth()
@@ -106,6 +112,37 @@ export function PlatformPage() {
   const [pageError, setPageError] = useState<string | null>(null)
   const [apiState, setApiState] = useState<ApiStateKind>('loading')
   const [actionSuccess, setActionSuccess] = useState<string | null>(null)
+
+  // Plan and subscription assignment
+  const [subscriptionOrg, setSubscriptionOrg] = useState<OrganizationOut | null>(null)
+  const [availablePlans, setAvailablePlans] = useState<Plan[]>([])
+  const [currentSubscription, setCurrentSubscription] = useState<SubscriptionOut | null>(null)
+  const [selectedPlanId, setSelectedPlanId] = useState('')
+  const [subscriptionNotes, setSubscriptionNotes] = useState('')
+  const [subscriptionEndsAt, setSubscriptionEndsAt] = useState('')
+  const [subscriptionOverrides, setSubscriptionOverrides] = useState<{
+    max_students: string
+    max_staff: string
+    max_active_tests_per_month: string
+    allowed_test_kinds: string
+    allowed_exam_families: string
+    max_proctoring_level: string
+    max_storage_mb: string
+    max_evaluated_answers_per_month: string
+  }>({
+    max_students: '',
+    max_staff: '',
+    max_active_tests_per_month: '',
+    allowed_test_kinds: '',
+    allowed_exam_families: '',
+    max_proctoring_level: '',
+    max_storage_mb: '',
+    max_evaluated_answers_per_month: '',
+  })
+  const [subscriptionLoading, setSubscriptionLoading] = useState(false)
+  const [subscriptionSaving, setSubscriptionSaving] = useState(false)
+  const [subscriptionError, setSubscriptionError] = useState<string | null>(null)
+  const [subscriptionReviewOpen, setSubscriptionReviewOpen] = useState(false)
 
   const [isCreateModalOpen, setIsCreateModalOpen] = useState(false)
   const [createForm, setCreateForm] = useState<{
@@ -181,6 +218,227 @@ export function PlatformPage() {
     }
     void loadData()
   }, [isHeftinAdmin, loadData])
+
+
+  const selectedSubscriptionPlan = useMemo(
+    () => availablePlans.find((plan) => plan.id === selectedPlanId) ?? null,
+    [availablePlans, selectedPlanId],
+  )
+
+  const currentSubscriptionPlan = useMemo(
+    () => availablePlans.find((plan) => plan.id === currentSubscription?.plan.id) ?? null,
+    [availablePlans, currentSubscription],
+  )
+
+  const subscriptionModuleChanges = useMemo(() => {
+    const before = currentSubscriptionPlan?.module_codes ?? []
+    const after = selectedSubscriptionPlan?.module_codes ?? []
+    return {
+      added: after.filter((code) => !before.includes(code)),
+      removed: before.filter((code) => !after.includes(code)),
+    }
+  }, [currentSubscriptionPlan, selectedSubscriptionPlan])
+
+  const subscriptionOverrideDiffs = useMemo(() => {
+    const fields = [
+      ['max_students', 'Maximum students'],
+      ['max_staff', 'Maximum staff'],
+      ['max_active_tests_per_month', 'Active tests per month'],
+      ['allowed_test_kinds', 'Allowed test kinds'],
+      ['allowed_exam_families', 'Allowed exam families'],
+      ['max_proctoring_level', 'Maximum proctoring level'],
+      ['max_storage_mb', 'Storage (MB)'],
+      ['max_evaluated_answers_per_month', 'Evaluated answers per month'],
+    ] as const
+    return fields.map(([key, label]) => {
+      const beforeValue = currentSubscription?.overrides?.[key]
+      const rawAfter = subscriptionOverrides[key]
+      const afterValue = rawAfter.trim()
+        ? (key === 'allowed_test_kinds' || key === 'allowed_exam_families'
+            ? rawAfter.split(',').map((item) => item.trim()).filter(Boolean).join(', ')
+            : rawAfter.trim())
+        : 'Plan default'
+      const before = Array.isArray(beforeValue)
+        ? beforeValue.join(', ')
+        : beforeValue === undefined || beforeValue === null || beforeValue === ''
+          ? 'Plan default'
+          : String(beforeValue)
+      return { label, before, after: afterValue, changed: before !== afterValue }
+    }).filter((item) => item.changed)
+  }, [currentSubscription, subscriptionOverrides])
+
+  async function handleOpenSubscription(org: OrganizationOut) {
+    setSubscriptionOrg(org)
+    setSubscriptionLoading(true)
+    setSubscriptionError(null)
+    setSubscriptionReviewOpen(false)
+    setCurrentSubscription(null)
+    setAvailablePlans([])
+    setSelectedPlanId('')
+    setSubscriptionNotes('')
+    setSubscriptionEndsAt('')
+    setSubscriptionOverrides({
+      max_students: '',
+      max_staff: '',
+      max_active_tests_per_month: '',
+      allowed_test_kinds: '',
+      allowed_exam_families: '',
+      max_proctoring_level: '',
+      max_storage_mb: '',
+      max_evaluated_answers_per_month: '',
+    })
+
+    try {
+      const [firstPage, subscription] = await Promise.all([
+        planService.list({ audience: 'organization', skip: 0, limit: 200 }),
+        planService.getSubscription(org.id).catch((err: unknown) => {
+          const status = (err as { response?: { status?: number } })?.response?.status
+          if (status === 404) return null
+          throw err
+        }),
+      ])
+
+      // Load every plan version so the current assigned version and module
+      // removals can be reviewed accurately, even for large plan catalogs.
+      const allPlans = [...firstPage.items]
+      while (allPlans.length < firstPage.total) {
+        const nextPage = await planService.list({
+          audience: 'organization',
+          skip: allPlans.length,
+          limit: 200,
+        })
+        if (nextPage.items.length === 0) break
+        allPlans.push(...nextPage.items)
+      }
+
+      if (subscription && !allPlans.some((plan) => plan.id === subscription.plan.id)) {
+        allPlans.push(await planService.getById(subscription.plan.id))
+      }
+
+      setAvailablePlans(allPlans)
+      setCurrentSubscription(subscription)
+      if (subscription) {
+        setSelectedPlanId(subscription.plan.id)
+        setSubscriptionNotes(subscription.notes ?? '')
+        setSubscriptionEndsAt(
+          subscription.ends_at ? subscription.ends_at.slice(0, 10) : '',
+        )
+        const overrides = subscription.overrides ?? {}
+        setSubscriptionOverrides({
+          max_students: String(overrides.max_students ?? ''),
+          max_staff: String(overrides.max_staff ?? ''),
+          max_active_tests_per_month: String(overrides.max_active_tests_per_month ?? ''),
+          allowed_test_kinds: Array.isArray(overrides.allowed_test_kinds) ? overrides.allowed_test_kinds.join(', ') : '',
+          allowed_exam_families: Array.isArray(overrides.allowed_exam_families) ? overrides.allowed_exam_families.join(', ') : '',
+          max_proctoring_level: String(overrides.max_proctoring_level ?? ''),
+          max_storage_mb: String(overrides.max_storage_mb ?? ''),
+          max_evaluated_answers_per_month: String(overrides.max_evaluated_answers_per_month ?? ''),
+        })
+      } else if (allPlans.length > 0) {
+        const firstActive = allPlans.find((plan) => plan.is_active)
+        if (firstActive) setSelectedPlanId(firstActive.id)
+      }
+    } catch (err) {
+      setSubscriptionError(getErrorMessage(err, 'Failed to load plans and subscription.'))
+    } finally {
+      setSubscriptionLoading(false)
+    }
+  }
+
+  function buildSubscriptionPayload(): SubscriptionPayload | null {
+    if (!selectedPlanId) {
+      setSubscriptionError('Select a plan before continuing.')
+      return null
+    }
+
+    const overrides: FeatureLimits = {}
+    ;(
+      ['max_students', 'max_staff', 'max_active_tests_per_month', 'max_storage_mb', 'max_evaluated_answers_per_month'] as const
+    ).forEach((key) => {
+      const value = subscriptionOverrides[key].trim()
+      if (value !== '') {
+        const parsed = Number(value)
+        if (!Number.isInteger(parsed) || parsed < 0 || parsed > MAX_FEATURE_LIMIT) {
+          throw new Error(
+            `${key.replaceAll('_', ' ')} must be a whole number between 0 and ${MAX_FEATURE_LIMIT.toLocaleString('en-IN')}.`,
+          )
+        }
+        overrides[key] = parsed
+      }
+    })
+
+    ;(['allowed_test_kinds', 'allowed_exam_families'] as const).forEach((key) => {
+      const value = subscriptionOverrides[key].trim()
+      if (value !== '') {
+        const entries = Array.from(new Set(value.split(',').map((item) => item.trim()).filter(Boolean)))
+        if (entries.length === 0) {
+          throw new Error(`${key.replaceAll('_', ' ')} must contain at least one value.`)
+        }
+        const maxItems = key === 'allowed_test_kinds' ? 10 : 50
+        if (entries.length > maxItems) {
+          throw new Error(`${key.replaceAll('_', ' ')} cannot contain more than ${maxItems} values.`)
+        }
+        if (key === 'allowed_exam_families') {
+          const tooLong = entries.filter((item) => item.length > 50)
+          if (tooLong.length) {
+            throw new Error('Each allowed exam family must be 50 characters or fewer.')
+          }
+        }
+        if (key === 'allowed_test_kinds') {
+          const invalid = entries.filter((item) => !ALLOWED_TEST_KINDS.includes(item as typeof ALLOWED_TEST_KINDS[number]))
+          if (invalid.length) {
+            throw new Error(`Unsupported test kind(s): ${invalid.join(', ')}. Use ${ALLOWED_TEST_KINDS.join(', ')}.`)
+          }
+        }
+        overrides[key] = entries
+      }
+    })
+
+    if (subscriptionOverrides.max_proctoring_level.trim()) {
+      const level = subscriptionOverrides.max_proctoring_level.trim()
+      if (!ALLOWED_PROCTORING_LEVELS.includes(level as typeof ALLOWED_PROCTORING_LEVELS[number])) {
+        throw new Error(`Maximum proctoring level must be one of: ${ALLOWED_PROCTORING_LEVELS.join(', ')}.`)
+      }
+      overrides.max_proctoring_level = level
+    }
+
+    return {
+      plan_id: selectedPlanId,
+      ends_at: subscriptionEndsAt ? new Date(`${subscriptionEndsAt}T23:59:59`).toISOString() : null,
+      notes: subscriptionNotes.trim() || null,
+      // An empty overrides object clears overrides and restores plan defaults.
+      overrides: Object.keys(overrides).length > 0 ? overrides : null,
+    }
+  }
+
+  function openSubscriptionReview() {
+    setSubscriptionError(null)
+    try {
+      const payload = buildSubscriptionPayload()
+      if (payload) setSubscriptionReviewOpen(true)
+    } catch (err) {
+      setSubscriptionError(err instanceof Error ? err.message : 'Check the override values.')
+    }
+  }
+
+  async function confirmSubscriptionAssignment() {
+    if (!subscriptionOrg) return
+    setSubscriptionSaving(true)
+    setSubscriptionError(null)
+    try {
+      const payload = buildSubscriptionPayload()
+      if (!payload) return
+      const updated = await planService.assignSubscription(subscriptionOrg.id, payload)
+      setCurrentSubscription(updated)
+      setSubscriptionReviewOpen(false)
+      setActionSuccess(`Plan ${updated.plan.name} v${updated.plan.version} assigned to ${subscriptionOrg.name}.`)
+      setSubscriptionOrg(null)
+    } catch (err) {
+      setSubscriptionError(getErrorMessage(err, 'Failed to assign subscription.'))
+    } finally {
+      setSubscriptionSaving(false)
+    }
+  }
 
   const filteredOrgs = useMemo(() => {
     const q = searchQuery.trim().toLowerCase()
@@ -679,6 +937,16 @@ export function PlatformPage() {
                           <Pencil size={13} className="mr-1.5" />
                           Edit
                         </Button>
+                        {hasRight(RIGHTS.PLATFORM_PLANS_EDIT) && (
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            onClick={() => void handleOpenSubscription(org)}
+                          >
+                            <Package size={13} className="mr-1.5" />
+                            Plan
+                          </Button>
+                        )}
                         {canManageOrganizationAccess && (
                           <Button
                             variant="outline"
@@ -1300,6 +1568,164 @@ export function PlatformPage() {
           </aside>
         </div>
       )}
+
+      <Dialog
+        open={Boolean(subscriptionOrg)}
+        onClose={() => !subscriptionSaving && setSubscriptionOrg(null)}
+        title={subscriptionOrg ? `Plan & Subscription: ${subscriptionOrg.name}` : 'Plan & Subscription'}
+        description="Assign an active organization plan and optionally set subscription limits."
+        className="max-w-2xl"
+      >
+        <div className="space-y-4">
+          {subscriptionError && <Alert variant="error">{subscriptionError}</Alert>}
+          {subscriptionLoading ? (
+            <div className="flex h-40 items-center justify-center"><Spinner size="md" /></div>
+          ) : (
+            <>
+              <div>
+                <label className="text-xs font-semibold text-foreground">Organization plan *</label>
+                <select
+                  value={selectedPlanId}
+                  onChange={(e) => setSelectedPlanId(e.target.value)}
+                  className="mt-1 w-full rounded-md border border-border bg-surface px-3 py-2 text-sm text-foreground"
+                >
+                  <option value="">Select a plan</option>
+                  {availablePlans.map((plan) => (
+                    <option key={plan.id} value={plan.id} disabled={!plan.is_active}>
+                      {plan.name} · {plan.code} v{plan.version} {!plan.is_active ? '(Inactive)' : ''}
+                    </option>
+                  ))}
+                </select>
+                {availablePlans.length === 0 && (
+                  <p className="mt-1 text-xs text-muted">No organization plans were returned by the API.</p>
+                )}
+              </div>
+
+              {selectedSubscriptionPlan && (
+                <div className="rounded-lg border border-border bg-surface p-3 text-xs">
+                  <p className="font-semibold text-foreground">{selectedSubscriptionPlan.name} · v{selectedSubscriptionPlan.version}</p>
+                  <p className="mt-1 text-muted">
+                    {selectedSubscriptionPlan.module_codes.length} modules · {selectedSubscriptionPlan.currency} {(selectedSubscriptionPlan.price_minor ?? 0) / 100}
+                  </p>
+                  <p className="mt-1 font-mono text-muted">{selectedSubscriptionPlan.module_codes.join(', ') || 'No modules listed'}</p>
+                </div>
+              )}
+
+              <div className="grid gap-3 sm:grid-cols-2">
+                <div>
+                  <label className="text-xs font-semibold text-foreground">Subscription end date (optional)</label>
+                  <Input type="date" value={subscriptionEndsAt} onChange={(e) => setSubscriptionEndsAt(e.target.value)} />
+                </div>
+                <div>
+                  <label className="text-xs font-semibold text-foreground">Notes (optional)</label>
+                  <Input value={subscriptionNotes} onChange={(e) => setSubscriptionNotes(e.target.value)} maxLength={1000} />
+                </div>
+              </div>
+
+              <section className="space-y-2 rounded-lg border border-border p-3">
+                <div>
+                  <h3 className="text-sm font-semibold text-foreground">Limit overrides</h3>
+                  <p className="text-xs text-muted">Leave blank to use the selected plan's default for that limit. Clearing all fields resets overrides to plan defaults.</p>
+                </div>
+                <div className="grid gap-3 sm:grid-cols-2">
+                  {([
+                    ['max_students', 'Maximum students', 'number'],
+                    ['max_staff', 'Maximum staff', 'number'],
+                    ['max_active_tests_per_month', 'Active tests per month', 'number'],
+                    ['max_storage_mb', 'Storage (MB)', 'number'],
+                    ['max_evaluated_answers_per_month', 'Evaluated answers per month', 'number'],
+                    ['max_proctoring_level', 'Maximum proctoring level', 'text'],
+                    ['allowed_test_kinds', 'Allowed test kinds (comma-separated)', 'text'],
+                    ['allowed_exam_families', 'Allowed exam families (comma-separated)', 'text'],
+                  ] as const).map(([key, label, inputType]) => (
+                    <div key={key}>
+                      <label className="text-xs font-medium text-foreground">{label}</label>
+                      <Input
+                        type={inputType}
+                        min={inputType === 'number' ? '0' : undefined}
+                        max={inputType === 'number' ? String(MAX_FEATURE_LIMIT) : undefined}
+                        step={inputType === 'number' ? '1' : undefined}
+                        value={subscriptionOverrides[key]}
+                        onChange={(e) => setSubscriptionOverrides((prev) => ({ ...prev, [key]: e.target.value }))}
+                        placeholder={
+                          key === 'max_proctoring_level'
+                            ? 'none, basic, strict, webcam'
+                            : key === 'allowed_test_kinds'
+                              ? 'sample, combined, mock'
+                              : 'Use plan default'
+                        }
+                      />
+                    </div>
+                  ))}
+                </div>
+              </section>
+
+              <div className="flex justify-end gap-2 border-t border-border pt-3">
+                <Button type="button" variant="outline" onClick={() => setSubscriptionOrg(null)} disabled={subscriptionSaving}>Cancel</Button>
+                <Button type="button" onClick={openSubscriptionReview} disabled={!selectedPlanId || subscriptionSaving}>Review assignment</Button>
+              </div>
+            </>
+          )}
+        </div>
+      </Dialog>
+
+      <Dialog
+        open={subscriptionReviewOpen}
+        onClose={() => !subscriptionSaving && setSubscriptionReviewOpen(false)}
+        title="Review subscription change"
+        description="Confirm the plan and module ceiling changes before assigning."
+        className="max-w-xl"
+      >
+        <div className="space-y-4">
+          {subscriptionError && <Alert variant="error">{subscriptionError}</Alert>}
+          <div className="rounded-lg border border-border bg-surface p-3 text-sm">
+            <p className="text-xs text-muted">New plan</p>
+            <p className="font-semibold text-foreground">
+              {selectedSubscriptionPlan ? `${selectedSubscriptionPlan.name} · v${selectedSubscriptionPlan.version}` : 'No plan selected'}
+            </p>
+          </div>
+          <div className="grid gap-3 sm:grid-cols-2">
+            <div className="rounded-lg border border-emerald-500/30 p-3">
+              <p className="text-xs font-semibold text-emerald-700">Modules added</p>
+              <p className="mt-1 break-words text-sm">{subscriptionModuleChanges.added.join(', ') || 'None'}</p>
+            </div>
+            <div className="rounded-lg border border-amber-500/30 p-3">
+              <p className="text-xs font-semibold text-amber-700">Modules removed</p>
+              <p className="mt-1 break-words text-sm">{subscriptionModuleChanges.removed.join(', ') || 'None'}</p>
+            </div>
+          </div>
+          {subscriptionModuleChanges.removed.length > 0 && (
+            <div className="rounded-lg border border-amber-500/40 bg-amber-500/10 p-3 text-xs font-medium text-amber-900 dark:text-amber-200">
+              Removing modules can strip those modules from tenant roles and custom modules. Review this carefully before continuing.
+            </div>
+          )}
+          <section className="space-y-2 rounded-lg border border-border p-3">
+            <h3 className="text-sm font-semibold text-foreground">Override changes</h3>
+            {subscriptionOverrideDiffs.length === 0 ? (
+              <p className="text-xs text-muted">No override changes. Plan defaults will apply to omitted limits.</p>
+            ) : (
+              <div className="space-y-2">
+                {subscriptionOverrideDiffs.map((item) => (
+                  <div key={item.label} className="grid gap-1 border-b border-border pb-2 last:border-0 last:pb-0 sm:grid-cols-[1fr_1fr_1fr]">
+                    <span className="text-xs font-medium text-foreground">{item.label}</span>
+                    <span className="text-xs text-muted">Before: {item.before}</span>
+                    <span className="text-xs text-foreground">After: {item.after}</span>
+                  </div>
+                ))}
+              </div>
+            )}
+          </section>
+          <p className="text-xs text-muted">
+            The subscription assignment takes effect immediately. Any omitted limit overrides return to the selected plan defaults.
+          </p>
+          <div className="flex justify-end gap-2 border-t border-border pt-3">
+            <Button type="button" variant="outline" onClick={() => setSubscriptionReviewOpen(false)} disabled={subscriptionSaving}>Back</Button>
+            <Button type="button" onClick={() => void confirmSubscriptionAssignment()} loading={subscriptionSaving}>
+              Confirm & assign
+            </Button>
+          </div>
+        </div>
+      </Dialog>
 
       <Dialog
         open={saveAsBundleOpen}

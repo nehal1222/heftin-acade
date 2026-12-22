@@ -15,6 +15,7 @@ export const SESSION_KEYS = {
 
 export const ROUTES = {
   HOME: '/',
+  PLANS: '/plans',
   REQUEST_ACCESS: '/request-access',
   SIGNUP: '/signup',
   LOGIN: '/login',
