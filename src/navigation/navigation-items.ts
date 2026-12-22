@@ -6,6 +6,7 @@ import {
   Building2,
   ClipboardList,
   FileCheck2,
+  FileText,
   Gauge,
   HelpCircle,
   Inbox,
@@ -15,6 +16,7 @@ import {
   Package,
   PlusCircle,
   ShieldCheck,
+  TrendingUp,
   UserCircle,
   UserCog,
   Users,
@@ -228,9 +230,18 @@ export function getSidebarGroups(
         label: 'Learning',
         items: [
           DASHBOARD_NAV_ITEM,
+          { label: 'Prelims Exams', to: `${ROUTES.DASHBOARD}?tab=exams`, icon: ClipboardList },
           ...(has(RIGHTS.TESTS_VIEW)
-            ? [{ label: 'Exams (Prelims & Mains)', to: ACADEMY_ROUTES.EXAMS, icon: ClipboardList }]
+            ? [{ label: 'Mains & Uploads', to: `${ROUTES.DASHBOARD}?tab=mains`, icon: FileText }]
             : []),
+          ...(has(RIGHTS.MATERIAL_VIEW)
+            ? [{ label: 'Study Material', to: `${ROUTES.DASHBOARD}?tab=materials`, icon: BookOpen }]
+            : []),
+          { label: 'My Batches', to: `${ROUTES.DASHBOARD}?tab=batches`, icon: Layers3 },
+          ...(hasAny([RIGHTS.TESTS_VIEW, RIGHTS.MATERIAL_VIEW])
+            ? [{ label: 'PYQ Archive', to: `${ROUTES.DASHBOARD}?tab=pyqs`, icon: BookMarked }]
+            : []),
+          { label: 'Performance', to: `${ROUTES.DASHBOARD}?tab=performance`, icon: TrendingUp },
           ...(hasAny([RIGHTS.TESTS_VIEW, RIGHTS.MATERIAL_VIEW])
             ? [{ label: 'Analytics', to: ACADEMY_ROUTES.ANALYTICS, icon: BarChart3 }]
             : []),

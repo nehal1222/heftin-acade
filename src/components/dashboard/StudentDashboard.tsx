@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react'
-import { Link } from 'react-router-dom'
+import { Link, useSearchParams } from 'react-router-dom'
 import { BookOpen, CalendarCheck2, CheckCircle2, Clock, Download, FileText, Flag, Plus } from 'lucide-react'
 import { Alert } from '@/components/ui/Alert'
 import { AsyncState } from '@/components/ui/AsyncState'
@@ -68,8 +68,32 @@ export function StudentDashboard() {
     [user?.id, user?.email],
   )
 
-  const [tab, setTab] = useState<StudentTab>('exams')
-  const [batchAccessTick, setBatchAccessTick] = useState(0)
+  const [searchParams, setSearchParams] = useSearchParams()
+  const rawTabParam = searchParams.get('tab')
+  const validTabIds = useMemo<Set<StudentTab>>(
+    () => new Set<StudentTab>(['exams', 'mains', 'materials', 'batches', 'pyqs', 'performance']),
+    [],
+  )
+  const [tab, setTabState] = useState<StudentTab>(() =>
+    rawTabParam && validTabIds.has(rawTabParam as StudentTab) ? (rawTabParam as StudentTab) : 'exams',
+  )
+
+  useEffect(() => {
+    if (rawTabParam && validTabIds.has(rawTabParam as StudentTab) && rawTabParam !== tab) {
+      setTabState(rawTabParam as StudentTab)
+    } else if (!rawTabParam && tab !== 'exams') {
+      setTabState('exams')
+    }
+  }, [rawTabParam, validTabIds, tab])
+
+  const setTab = useCallback(
+    (nextTab: StudentTab) => {
+      setTabState(nextTab)
+      setSearchParams({ tab: nextTab }, { replace: true })
+    },
+    [setSearchParams],
+  )
+  const [batchAccessTick] = useState(0)
   const [openAddBatch, setOpenAddBatch] = useState(false)
 
   const studentBatches = useMemo(() => {
@@ -467,6 +491,71 @@ export function StudentDashboard() {
               )}
             </div>
           )}
+
+          {tab === 'mains' && canTakePrelims && <MainsExamWorkspace canManage={false} />}
+
+          {tab === 'batches' && (
+            <Card className="space-y-4">
+              <SectionHeader
+                title="My enrolled classes & batches"
+                description="Cohort schedule, assigned subjects, and teaching faculty."
+              />
+              {isIndividual || studentBatches.length === 0 ? (
+                <AsyncState
+                  state="empty"
+                  title="No classes assigned yet"
+                  description={
+                    isIndividual
+                      ? 'Batches are available for students enrolled in an organization.'
+                      : openAddBatch
+                        ? 'Contact your organization administrator to enroll in a cohort.'
+                        : 'Once enrolled in a batch, your subjects and teachers appear here.'
+                  }
+                />
+              ) : (
+                <div className="grid gap-4 md:grid-cols-2">
+                  {studentBatches.map((b) => {
+                    const subjectsList = Array.from(
+                      new Set(b.faculty.flatMap((f) => f.subjects ?? [])),
+                    )
+                    const teachersList = b.faculty.map((f) => f.fullName)
+                    return (
+                      <div
+                        key={b.batchId}
+                        className="space-y-2 rounded-lg border border-border bg-surface p-4"
+                      >
+                        <div className="flex items-start justify-between gap-2">
+                          <div>
+                            <p className="text-sm font-semibold text-foreground-strong">
+                              {b.batchName}
+                            </p>
+                            <p className="text-xs text-muted">
+                              {b.departmentName || 'General Cohort'}
+                            </p>
+                          </div>
+                          <StatusPill tone="active">Enrolled</StatusPill>
+                        </div>
+                        {subjectsList.length > 0 && (
+                          <p className="text-xs text-foreground">
+                            <span className="font-semibold">Subjects:</span>{' '}
+                            {subjectsList.join(', ')}
+                          </p>
+                        )}
+                        {teachersList.length > 0 && (
+                          <p className="text-xs text-muted">
+                            <span className="font-semibold text-foreground">Faculty:</span>{' '}
+                            {teachersList.join(', ')}
+                          </p>
+                        )}
+                      </div>
+                    )
+                  })}
+                </div>
+              )}
+            </Card>
+          )}
+
+          {tab === 'pyqs' && (canTakePrelims || canViewMaterials) && <PyqExplorer compact />}
 
           {tab === 'materials' && canViewMaterials && (
             <Card className="space-y-4">
