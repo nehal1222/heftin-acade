@@ -34,7 +34,7 @@ import { contactService } from '@/services/contact.service'
 import { dashboardService } from '@/services/dashboard.service'
 import { moduleBundleService } from '@/services/module-bundle.service'
 import { moduleRequestService } from '@/services/module-request.service'
-import { opsService, type OpsStatusSnapshot } from '@/services/ops.service'
+import { opsService } from '@/services/ops.service'
 import { organizationService } from '@/services/organization.service'
 import type { ContactStatus } from '@/types/contact'
 import type { SuperAdminOverviewData } from '@/types/dashboard'
@@ -71,7 +71,6 @@ export function SuperAdminDashboard() {
   const [data, setData] = useState<SuperAdminOverviewData | null>(null)
   const [openRequestCount, setOpenRequestCount] = useState<number | null>(null)
   const [bundleCount, setBundleCount] = useState<number | null>(null)
-  const [opsStatus, setOpsStatus] = useState<OpsStatusSnapshot | null>(null)
   const [state, setState] = useState<ApiStateKind | 'ready'>('loading')
   const [error, setError] = useState<string | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
@@ -103,7 +102,7 @@ export function SuperAdminDashboard() {
     setState('loading')
     setError(null)
     try {
-      const [overview, requestsPage, bundlesPage, healthSnapshot] = await Promise.all([
+      const [overview, requestsPage, bundlesPage] = await Promise.all([
         dashboardService.loadSuperAdminOverview(rights),
         canReviewRequests
           ? moduleRequestService
@@ -120,7 +119,6 @@ export function SuperAdminDashboard() {
       setData(overview)
       if (requestsPage) setOpenRequestCount(requestsPage.total)
       if (bundlesPage) setBundleCount(bundlesPage.total)
-      if (healthSnapshot) setOpsStatus(healthSnapshot)
       setState('ready')
     } catch (err) {
       const apiState = getApiState(err)
@@ -329,25 +327,6 @@ export function SuperAdminDashboard() {
 
       {tab === 'overview' && (
         <div className="space-y-6">
-          {opsStatus && (
-            <Card className="flex flex-wrap items-center justify-between gap-3 py-3">
-              <div>
-                <p className="text-xs font-semibold text-foreground-strong">
-                  Platform Service Health ({opsStatus.mode === 'live' ? 'Live Backend' : 'Local Preview'})
-                </p>
-                <p className="text-[11px] text-muted">
-                  Liveness and readiness probes across API and core runtime endpoints.
-                </p>
-              </div>
-              <div className="flex flex-wrap items-center gap-2">
-                {[opsStatus.apiHealth, opsStatus.rootHealth, opsStatus.readiness].map((probe) => (
-                  <StatusPill key={probe.endpoint} tone={probe.ok ? 'active' : 'warning'}>
-                    {probe.endpoint}: {probe.ok ? 'OK' : probe.status ?? 'Down'}
-                  </StatusPill>
-                ))}
-              </div>
-            </Card>
-          )}
           {(canReviewRequests || canManagePlatform) && (
             <div className="grid gap-3 sm:grid-cols-2">
               {canReviewRequests && (

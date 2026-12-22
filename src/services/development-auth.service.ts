@@ -45,26 +45,50 @@ export const DEMO_ROLE_PRESETS: Array<{
   {
     key: 'super_admin',
     label: 'Super Admin',
-    login: import.meta.env?.VITE_TEST_SUPER_ADMIN_LOGIN || 'superadmin@heftin.edu',
-    password: import.meta.env?.VITE_TEST_SUPER_ADMIN_PASSWORD || 'superadmin@123',
+    login:
+      import.meta.env?.VITE_SUPERADMIN_EMAIL ||
+      import.meta.env?.VITE_TEST_SUPER_ADMIN_LOGIN ||
+      'superadmin@heftin.edu',
+    password:
+      import.meta.env?.VITE_SUPERADMIN_PASSWORD ||
+      import.meta.env?.VITE_TEST_SUPER_ADMIN_PASSWORD ||
+      'superadmin@123',
   },
   {
     key: 'org_admin',
     label: 'Org Admin',
-    login: import.meta.env?.VITE_TEST_ADMIN_LOGIN || 'admin@heftin.edu',
-    password: import.meta.env?.VITE_TEST_ADMIN_PASSWORD || 'admin@123',
+    login:
+      import.meta.env?.VITE_ADMIN_EMAIL ||
+      import.meta.env?.VITE_TEST_ADMIN_LOGIN ||
+      'admin@heftin.edu',
+    password:
+      import.meta.env?.VITE_ADMIN_PASSWORD ||
+      import.meta.env?.VITE_TEST_ADMIN_PASSWORD ||
+      'admin@123',
   },
   {
     key: 'faculty',
     label: 'Faculty',
-    login: import.meta.env?.VITE_TEST_FACULTY_LOGIN || 'faculty@heftin.edu',
-    password: import.meta.env?.VITE_TEST_FACULTY_PASSWORD || 'faculty@123',
+    login:
+      import.meta.env?.VITE_FACULTY_EMAIL ||
+      import.meta.env?.VITE_TEST_FACULTY_LOGIN ||
+      'faculty@heftin.edu',
+    password:
+      import.meta.env?.VITE_FACULTY_PASSWORD ||
+      import.meta.env?.VITE_TEST_FACULTY_PASSWORD ||
+      'faculty@123',
   },
   {
     key: 'student',
     label: 'Student',
-    login: import.meta.env?.VITE_TEST_STUDENT_LOGIN || 'student@heftin.edu',
-    password: import.meta.env?.VITE_TEST_STUDENT_PASSWORD || 'student@123',
+    login:
+      import.meta.env?.VITE_STUDENT_EMAIL ||
+      import.meta.env?.VITE_TEST_STUDENT_LOGIN ||
+      'student@heftin.edu',
+    password:
+      import.meta.env?.VITE_STUDENT_PASSWORD ||
+      import.meta.env?.VITE_TEST_STUDENT_PASSWORD ||
+      'student@123',
   },
   {
     key: 'individual',
@@ -812,11 +836,20 @@ export const developmentAuthService = {
 
     const aliasMap: Record<string, DemoRoleKey> = {
       'superadmin@example.com': 'super_admin',
+      'demo-superadmin@example.test': 'super_admin',
+      'superadmin@heftin.edu': 'super_admin',
       'admin@example.com': 'org_admin',
+      'demo-admin@example.test': 'org_admin',
+      'admin@heftin.edu': 'org_admin',
       'local.admin@example.com': 'org_admin',
       'faculty@example.com': 'faculty',
+      'demo-faculty@example.test': 'faculty',
+      'faculty@heftin.edu': 'faculty',
       'student@example.com': 'student',
+      'demo-student@example.test': 'student',
+      'student@heftin.edu': 'student',
       'individual@example.com': 'individual',
+      'individual@heftin.edu': 'individual',
     }
     const aliasRole = aliasMap[normalizedLogin]
     if (aliasRole && payload.password.trim().length > 0) {
